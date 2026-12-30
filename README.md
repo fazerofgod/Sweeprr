@@ -2,13 +2,15 @@
 
 <h1 align="center">Sweeprr</h1>
 
-<p align="center"><img src="docs/screenshot.png" alt="Sweeprr sur un téléphone : la pile de cartes, la vue liste, le dos d'une carte avec la réduction, la Revue"></p>
+<p align="center"><img src="docs/ecrans-tri.png" alt="Sweeprr sur un téléphone : la pile de cartes, la vue liste, le dos d'une carte avec la réduction, la Revue"></p>
 
 Fais le ménage dans ta médiathèque Plex depuis ton téléphone, en faisant glisser des cartes :
 **à gauche on supprime, à droite on garde, en haut ou en bas on ouvre la liste**. Le bouton **Réduire** allège un fichier (ré-encodage matériel sur le NAS).
 Ce que tu supprimes part dans une quarantaine restaurable, jamais directement à la poubelle.
 
 [Installation](#installation) · [Prérequis](#prérequis-et-versions-minimales) · [Schéma](#comment-tout-communique) · [Mise à jour](#mettre-à-jour-vérifier-sentraîner) · [Sécurité](#sécurité) · [Développement](#développement)
+
+<p align="center"><img src="docs/ecrans-fonctions.png" alt="Le choix des doublons à supprimer, la pile des sagas, le menu, les réglages des conversions"></p>
 
 ## Installation
 
