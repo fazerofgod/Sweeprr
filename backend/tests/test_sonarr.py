@@ -262,6 +262,7 @@ def test_recycle_bin(fake, tmp_path, monkeypatch):
     assert api.get("/api/settings/sonarr").json() == {"recycle_bin": "", "days": 7, "suggested": "/volume2/data/media/.corbeille-sonarr"}
     folder = tmp_path / "vol" / "data" / "bin"
     assert api.put("/api/settings/sonarr", json={"recycle_bin": str(folder), "days": 30}).json()["days"] == 30
+    assert folder.stat().st_mode & 0o777 == 0o775  # writable by Sonarr, another user of the group
     assert folder.is_dir() and fake.conf["recycleBin"] == str(folder) and fake.conf["other"] == "kept"
     assert search().json()["recycleBin"] is True
     api.put("/api/settings/sonarr", json={"recycle_bin": f"{tmp_path}/vol/../outside", "days": 7})

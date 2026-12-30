@@ -391,9 +391,11 @@ def put_sonarr_options(body: SonarrOptions) -> dict:
     if body.recycle_bin:
         folder = Path(body.recycle_bin)
         # Sonarr wants an existing folder. Created only inside a media volume; elsewhere Sonarr gives its own verdict.
-        if folder.is_absolute() and any(folder.resolve().is_relative_to(r.resolve()) for r in quarantine.roots()) and folder.parent.is_dir():
+        inside = folder.is_absolute() and any(folder.resolve().is_relative_to(r.resolve()) for r in quarantine.roots())
+        if inside and folder.parent.is_dir() and not folder.exists():
             try:
-                folder.mkdir(exist_ok=True)
+                folder.mkdir()
+                folder.chmod(0o775)  # Sonarr runs as another user of the same group
             except OSError as e:
                 raise HTTPException(409, f"Dossier impossible à créer : {e.strerror}") from e
     try:

@@ -2,6 +2,11 @@
 
 Versions au format [SemVer](https://semver.org/lang/fr/). La version courante est dans le fichier `VERSION` (affichée dans Réglages et renvoyée par `/api/health`).
 
+## [0.13.1] — 2026-12-30
+
+### Corrigé
+- **Garder l'ancienne version** : le dossier créé pour la corbeille de Sonarr lui est maintenant accessible en écriture ; Sonarr refusait le réglage.
+
 ## [0.13.0] — 2026-12-30
 
 ### Ajouté
