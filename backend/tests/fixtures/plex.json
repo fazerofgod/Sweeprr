@@ -1,0 +1,500 @@
+{
+ "sections": {
+  "MediaContainer": {
+   "Directory": [
+    {
+     "key": "1",
+     "type": "movie"
+    },
+    {
+     "key": "3",
+     "type": "show"
+    }
+   ]
+  }
+ },
+ "movies": [
+  {
+   "ratingKey": "27",
+   "title": "3 from Hell",
+   "audienceRating": 5.5,
+   "year": 2019,
+   "thumb": "/library/metadata/27/thumb/1798371425",
+   "audienceRatingImage": "rottentomatoes://image.rating.spilled",
+   "primaryExtraKey": "/library/metadata/39",
+   "Media": [
+    {
+     "bitrate": 2294,
+     "videoCodec": "h264",
+     "videoResolution": "1080",
+     "Part": [
+      {
+       "file": "/volume2/Films/3.From.Hell.2019.VOSTFR.mkv",
+       "size": 1992070674
+      }
+     ]
+    }
+   ],
+   "Guid": [
+    {
+     "id": "imdb://tt8134742"
+    },
+    {
+     "id": "tmdb://489064"
+    },
+    {
+     "id": "tvdb://18271"
+    }
+   ]
+  },
+  {
+   "ratingKey": "1955",
+   "title": "4 à 4 Métro-Barbès-Rochechou-Art",
+   "audienceRating": 7.8,
+   "year": 1983,
+   "thumb": "/library/metadata/1955/thumb/1798371427",
+   "audienceRatingImage": "imdb://image.rating",
+   "Media": [
+    {
+     "bitrate": 744,
+     "videoCodec": "hevc",
+     "videoResolution": "1080",
+     "Part": [
+      {
+       "file": "/volume2/Films/Courts/Exemple/METRO .mp4",
+       "size": 4635241
+      }
+     ]
+    }
+   ],
+   "Guid": [
+    {
+     "id": "imdb://tt6932788"
+    },
+    {
+     "id": "tmdb://474135"
+    }
+   ]
+  }
+ ],
+ "details": {
+  "27": {
+   "ratingKey": "27",
+   "title": "3 from Hell",
+   "audienceRating": 5.5,
+   "year": 2019,
+   "thumb": "/library/metadata/27/thumb/1798371425",
+   "audienceRatingImage": "rottentomatoes://image.rating.spilled",
+   "primaryExtraKey": "/library/metadata/39",
+   "Media": [
+    {
+     "bitrate": 2294,
+     "videoCodec": "h264",
+     "videoResolution": "1080",
+     "Part": [
+      {
+       "file": "/volume2/Films/3.From.Hell.2019.VOSTFR.mkv",
+       "size": 1992070674,
+       "Stream": [
+        {
+         "streamType": 1,
+         "languageCode": "eng"
+        },
+        {
+         "streamType": 2,
+         "languageCode": "eng"
+        },
+        {
+         "streamType": 3,
+         "languageCode": "fra"
+        }
+       ]
+      }
+     ]
+    }
+   ],
+   "Guid": [
+    {
+     "id": "imdb://tt8134742"
+    },
+    {
+     "id": "tmdb://489064"
+    },
+    {
+     "id": "tvdb://18271"
+    }
+   ]
+  },
+  "1955": {
+   "ratingKey": "1955",
+   "title": "4 à 4 Métro-Barbès-Rochechou-Art",
+   "audienceRating": 7.8,
+   "year": 1983,
+   "thumb": "/library/metadata/1955/thumb/1798371427",
+   "audienceRatingImage": "imdb://image.rating",
+   "Media": [
+    {
+     "bitrate": 744,
+     "videoCodec": "hevc",
+     "videoResolution": "1080",
+     "Part": [
+      {
+       "file": "/volume2/Films/Courts/Exemple/METRO .mp4",
+       "size": 4635241,
+       "Stream": [
+        {
+         "streamType": 1,
+         "languageCode": null
+        },
+        {
+         "streamType": 2,
+         "languageCode": null
+        }
+       ]
+      }
+     ]
+    }
+   ],
+   "Guid": [
+    {
+     "id": "imdb://tt6932788"
+    },
+    {
+     "id": "tmdb://474135"
+    }
+   ]
+  },
+  "3968": {
+   "ratingKey": "3968",
+   "parentRatingKey": "3967",
+   "title": "\"Retrouvez la Route\"",
+   "parentTitle": "Season 1",
+   "index": 1,
+   "audienceRating": 6.5,
+   "viewCount": 1,
+   "lastViewedAt": 1727384998,
+   "year": 2024,
+   "thumb": "/library/metadata/3968/thumb/1767575771",
+   "parentThumb": "/library/metadata/3967/thumb/1767431359",
+   "audienceRatingImage": "themoviedb://image.rating",
+   "Media": [
+    {
+     "bitrate": 3618,
+     "videoCodec": "h264",
+     "videoResolution": "720",
+     "Part": [
+      {
+       "file": "/volume1/Series/Agatha.All.Along/Agatha.All.Along.S01E01.mkv",
+       "size": 1080749632,
+       "Stream": [
+        {
+         "streamType": 1,
+         "languageCode": "eng"
+        },
+        {
+         "streamType": 2,
+         "languageCode": "fra"
+        },
+        {
+         "streamType": 2,
+         "languageCode": "eng"
+        },
+        {
+         "streamType": 2,
+         "languageCode": "eng"
+        },
+        {
+         "streamType": 3,
+         "languageCode": "fra"
+        },
+        {
+         "streamType": 3,
+         "languageCode": "fra"
+        },
+        {
+         "streamType": 3,
+         "languageCode": "eng"
+        }
+       ]
+      }
+     ]
+    }
+   ],
+   "Guid": [
+    {
+     "id": "imdb://tt16491682"
+    },
+    {
+     "id": "tmdb://3335300"
+    },
+    {
+     "id": "tvdb://9252501"
+    }
+   ]
+  }
+ },
+ "shows": [
+  {
+   "ratingKey": "3966",
+   "title": "Agatha All Along",
+   "index": 1,
+   "audienceRating": 7.4,
+   "year": 2024,
+   "thumb": "/library/metadata/3966/thumb/1798375380",
+   "audienceRatingImage": "themoviedb://image.rating",
+   "primaryExtraKey": "/library/metadata/3986",
+   "Guid": [
+    {
+     "id": "imdb://tt15571732"
+    },
+    {
+     "id": "tmdb://138501"
+    },
+    {
+     "id": "tvdb://412429"
+    }
+   ]
+  }
+ ],
+ "seasons": [
+  {
+   "ratingKey": "3967",
+   "parentRatingKey": "3966",
+   "title": "Season 1",
+   "parentTitle": "Agatha All Along",
+   "index": 1,
+   "parentYear": 2024,
+   "thumb": "/library/metadata/3967/thumb/1767431359",
+   "parentThumb": "/library/metadata/3966/thumb/1798375380"
+  }
+ ],
+ "episodes": [
+  {
+   "ratingKey": "3968",
+   "parentRatingKey": "3967",
+   "title": "\"Retrouvez la Route\"",
+   "parentTitle": "Season 1",
+   "index": 1,
+   "audienceRating": 6.5,
+   "viewCount": 1,
+   "lastViewedAt": 1727384998,
+   "year": 2024,
+   "thumb": "/library/metadata/3968/thumb/1767575771",
+   "parentThumb": "/library/metadata/3967/thumb/1767431359",
+   "audienceRatingImage": "themoviedb://image.rating",
+   "Media": [
+    {
+     "bitrate": 3618,
+     "videoCodec": "h264",
+     "videoResolution": "720",
+     "Part": [
+      {
+       "file": "/volume1/Series/Agatha.All.Along/Agatha.All.Along.S01E01.mkv",
+       "size": 1080749632
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "ratingKey": "3969",
+   "parentRatingKey": "3967",
+   "title": "\"Un nouveau présage dévoilera le passage\"",
+   "parentTitle": "Season 1",
+   "index": 2,
+   "audienceRating": 6.4,
+   "year": 2024,
+   "thumb": "/library/metadata/3969/thumb/1767575200",
+   "parentThumb": "/library/metadata/3967/thumb/1767431359",
+   "audienceRatingImage": "themoviedb://image.rating",
+   "Media": [
+    {
+     "bitrate": 3335,
+     "videoCodec": "h264",
+     "videoResolution": "720",
+     "Part": [
+      {
+       "file": "/volume1/Series/Agatha.All.Along/Agatha.All.Along.S01E02.mkv",
+       "size": 1036162014
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "ratingKey": "3970",
+   "parentRatingKey": "3967",
+   "title": "\"Qu'il vente, qu'il pleuve, à chaque épreuve\"",
+   "parentTitle": "Season 1",
+   "index": 3,
+   "audienceRating": 6.1,
+   "year": 2024,
+   "thumb": "/library/metadata/3970/thumb/1767576041",
+   "parentThumb": "/library/metadata/3967/thumb/1767431359",
+   "audienceRatingImage": "themoviedb://image.rating",
+   "Media": [
+    {
+     "bitrate": 3662,
+     "videoCodec": "h264",
+     "videoResolution": "720",
+     "Part": [
+      {
+       "file": "/volume1/Series/Agatha.All.Along/Agatha.All.Along.S01E03.mkv",
+       "size": 1017389901
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "ratingKey": "3971",
+   "parentRatingKey": "3967",
+   "title": "\"Loin de la maison, écoute ma chanson\"",
+   "parentTitle": "Season 1",
+   "index": 4,
+   "audienceRating": 6.2,
+   "year": 2024,
+   "thumb": "/library/metadata/3971/thumb/1767575645",
+   "parentThumb": "/library/metadata/3967/thumb/1767431359",
+   "audienceRatingImage": "themoviedb://image.rating",
+   "Media": [
+    {
+     "bitrate": 3661,
+     "videoCodec": "h264",
+     "videoResolution": "720",
+     "Part": [
+      {
+       "file": "/volume1/Series/Agatha.All.Along/Agatha.All.Along.S01E04.mkv",
+       "size": 1122194333
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "ratingKey": "3972",
+   "parentRatingKey": "3967",
+   "title": "\"Dans la nuit noire, vienne le pouvoir\"",
+   "parentTitle": "Season 1",
+   "index": 5,
+   "audienceRating": 6.3,
+   "year": 2024,
+   "thumb": "/library/metadata/3972/thumb/1767576178",
+   "parentThumb": "/library/metadata/3967/thumb/1767431359",
+   "audienceRatingImage": "themoviedb://image.rating",
+   "Media": [
+    {
+     "bitrate": 3426,
+     "videoCodec": "h264",
+     "videoResolution": "720",
+     "Part": [
+      {
+       "file": "/volume1/Series/Agatha.All.Along/Agatha.All.Along.S01E05.mkv",
+       "size": 770137416
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "ratingKey": "3973",
+   "parentRatingKey": "3967",
+   "title": "\"Une vision familière\"",
+   "parentTitle": "Season 1",
+   "index": 6,
+   "audienceRating": 6.7,
+   "year": 2024,
+   "thumb": "/library/metadata/3973/thumb/1767575317",
+   "parentThumb": "/library/metadata/3967/thumb/1767431359",
+   "audienceRatingImage": "themoviedb://image.rating",
+   "Media": [
+    {
+     "bitrate": 3862,
+     "videoCodec": "h264",
+     "videoResolution": "720",
+     "Part": [
+      {
+       "file": "/volume1/Series/Agatha.All.Along/Agatha.All.Along.S01E06.mkv",
+       "size": 1368110350
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "ratingKey": "3974",
+   "parentRatingKey": "3967",
+   "title": "\"La Mort pour nous guider\"",
+   "parentTitle": "Season 1",
+   "index": 7,
+   "audienceRating": 7.2,
+   "year": 2024,
+   "thumb": "/library/metadata/3974/thumb/1767576087",
+   "parentThumb": "/library/metadata/3967/thumb/1767431359",
+   "audienceRatingImage": "themoviedb://image.rating",
+   "Media": [
+    {
+     "bitrate": 3536,
+     "videoCodec": "h264",
+     "videoResolution": "720",
+     "Part": [
+      {
+       "file": "/volume1/Series/Agatha.All.Along/Agatha.All.Along.S01E07.mkv",
+       "size": 916739443
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "ratingKey": "3975",
+   "parentRatingKey": "3967",
+   "title": "\"Partons maintenant car la gloire nous attend\"",
+   "parentTitle": "Season 1",
+   "index": 8,
+   "audienceRating": 7.0,
+   "year": 2024,
+   "thumb": "/library/metadata/3975/thumb/1767575364",
+   "parentThumb": "/library/metadata/3967/thumb/1767431359",
+   "audienceRatingImage": "themoviedb://image.rating",
+   "Media": [
+    {
+     "bitrate": 3350,
+     "videoCodec": "h264",
+     "videoResolution": "720",
+     "Part": [
+      {
+       "file": "/volume1/Series/Agatha.All.Along/Agatha.All.Along.S01E08.mkv",
+       "size": 1172915878
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "ratingKey": "3976",
+   "parentRatingKey": "3967",
+   "title": "\"Vierge, mère, bigote\"",
+   "parentTitle": "Season 1",
+   "index": 9,
+   "audienceRating": 6.7,
+   "year": 2024,
+   "thumb": "/library/metadata/3976/thumb/1767575127",
+   "parentThumb": "/library/metadata/3967/thumb/1767431359",
+   "audienceRatingImage": "themoviedb://image.rating",
+   "Media": [
+    {
+     "bitrate": 3800,
+     "videoCodec": "h264",
+     "videoResolution": "720",
+     "Part": [
+      {
+       "file": "/volume1/Series/Agatha.All.Along/Agatha.All.Along.S01E09.mkv",
+       "size": 1106646863
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

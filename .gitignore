@@ -1,0 +1,20 @@
+node_modules/
+dist/
+.venv/
+__pycache__/
+.pytest_cache/
+config/
+*.db
+.env
+.DS_Store
+._*
+.claude-handoff.md
+frontend/tsconfig.tsbuildinfo
+docker-compose.override.yml
+.sweeprr-install.conf
+mockup_gemini/
+.superpowers/
+# Personal files, kept on the Mac only
+handover_Sweeprr.md
+_PushGit_Sweeprr.command
+Tester_Installation.command

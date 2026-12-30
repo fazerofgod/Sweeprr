@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="24 40 464 464">
+  <defs>
+    <linearGradient id="front" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ffb347"/>
+      <stop offset="0.5" stop-color="#ff6a3d"/>
+      <stop offset="1" stop-color="#e8336f"/>
+    </linearGradient>
+    <linearGradient id="back" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#a93a7c"/>
+      <stop offset="1" stop-color="#5b2463"/>
+    </linearGradient>
+    <linearGradient id="sweep" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#ffb347" stop-opacity="0"/>
+      <stop offset="0.4" stop-color="#ff8a4a"/>
+      <stop offset="1" stop-color="#e8336f"/>
+    </linearGradient>
+  </defs>
+  <!-- card left behind -->
+  <rect x="104" y="104" width="206" height="290" rx="36" fill="url(#back)" transform="rotate(-10 207 249)"/>
+  <!-- card swept away to the right -->
+  <g transform="rotate(16 300 236)">
+    <rect x="200" y="84" width="206" height="290" rx="36" fill="url(#front)"/>
+    <path d="M276 182 L 276 278 L 352 230 Z" fill="#fff" stroke="#fff" stroke-width="22" stroke-linejoin="round"/>
+  </g>
+  <!-- the sweep: a tapered broom stroke under the cards -->
+  <path d="M44 398 C 160 470, 340 462, 472 318 C 366 420, 196 436, 44 398 Z" fill="url(#sweep)"/>
+</svg>

@@ -1,0 +1,24 @@
+# Common part. The NAS-specific part (media volumes, Intel iGPU) lives in docker-compose.override.yml,
+# written by Installer_Sweeprr.command (see docker-compose.override.example.yml); Compose merges both automatically.
+services:
+  sweeprr:
+    image: ghcr.io/fazerofgod/sweeprr:latest  # published by .github/workflows/image.yml at each tag
+    build: .
+    # UID:GID of the DSM user owning the media and ./config (SSH: `id`). Set in .env by the installer.
+    user: "${PUID:-1026}:${PGID:-100}"
+    ports:
+      - "${SWEEPRR_PORT:-8484}:8000"
+    # PLEX_URL, PLEX_TOKEN (see .env.example)
+    env_file: .env
+    extra_hosts:
+      # Plex runs natively on the NAS: reach it from the container as host.docker.internal.
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ./config:/config
+    environment:
+      SWEEPRR_DB: /config/sweeprr.db
+      TZ: ${TZ:-Europe/Paris}  # "only at night" uses this clock
+    labels:
+      # A Watchtower on the same NAS would restart Sweeprr in the middle of an encode: updates go through the launcher.
+      com.centurylinklabs.watchtower.enable: "false"
+    restart: unless-stopped

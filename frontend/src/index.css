@@ -1,0 +1,106 @@
+@import "tailwindcss";
+
+/* Phone held sideways: little height, so only the card matters. */
+@custom-variant short (@media (orientation: landscape) and (max-height: 500px));
+
+* {
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Full-screen app: the page itself never scrolls or bounces (only lists inside sheets do). */
+html,
+body,
+#root {
+  height: 100%;
+  overflow: hidden;
+}
+body {
+  position: fixed;
+  inset: 0;
+  background-color: #090a0d;
+  overscroll-behavior: none;
+  touch-action: manipulation; /* no double-tap zoom: double tap flips the card */
+}
+
+/* Gauge: confirmed gain (quarantine) and estimated gain (re-encode) */
+.striped-emerald {
+  background-image: repeating-linear-gradient(-45deg, rgb(16 185 129 / 0.65) 0 5px, rgb(16 185 129 / 0.22) 5px 10px);
+}
+.striped-amber {
+  background-image: repeating-linear-gradient(-45deg, rgb(245 158 11 / 0.78) 0 5px, rgb(245 158 11 / 0.25) 5px 10px);
+}
+
+/* Menu drawer. Keyframes end on no transform at all: a leftover one would trap the fixed dialogs opened from the menu. */
+@theme {
+  --animate-drawer-in: drawer 280ms cubic-bezier(0.22, 1, 0.36, 1);
+  --animate-drawer-out: drawer-out 200ms cubic-bezier(0.4, 0, 1, 1) forwards;
+  --animate-fade-in: fade 200ms ease-out;
+  --animate-fade-out: fade-out 200ms ease-in forwards;
+  --animate-page-in: page-in 220ms cubic-bezier(0.22, 1, 0.36, 1);
+  --animate-page-back: page-back 220ms cubic-bezier(0.22, 1, 0.36, 1);
+  @keyframes drawer {
+    from {
+      transform: translateX(100%);
+    }
+  }
+  @keyframes fade {
+    from {
+      opacity: 0;
+    }
+  }
+  /* Own names: a reused name would not restart, and the menu would never close. */
+  @keyframes drawer-out {
+    to {
+      transform: translateX(100%);
+    }
+  }
+  @keyframes fade-out {
+    to {
+      opacity: 0;
+    }
+  }
+  @keyframes page-in {
+    from {
+      transform: translateX(2rem);
+      opacity: 0;
+    }
+  }
+  @keyframes page-back {
+    from {
+      transform: translateX(-2rem);
+      opacity: 0;
+    }
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  [class*='animate-']:not(.animate-spin) {
+    animation-duration: 1ms !important; /* not none: closing the menu waits for the end of its animation */
+  }
+}
+
+.no-scrollbar {
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* List <-> poster: the banner opens into the poster, cropped rather than stretched. */
+::view-transition-group(poster) {
+  animation-duration: 320ms;
+  animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  border-radius: 1.25rem;
+  overflow: clip;
+}
+::view-transition-old(poster),
+::view-transition-new(poster) {
+  height: 100%;
+  object-fit: cover;
+}
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
+  }
+}

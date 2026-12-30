@@ -1,0 +1,26 @@
+# Publishes the image the installer downloads (IMAGE in scripts/nas.sh). Intel/AMD only: see the Dockerfile drivers.
+name: image
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: read
+  packages: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64
+          push: true
+          tags: |
+            ghcr.io/fazerofgod/sweeprr:${{ github.ref_name }}
+            ghcr.io/fazerofgod/sweeprr:latest

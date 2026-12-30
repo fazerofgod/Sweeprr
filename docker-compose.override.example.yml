@@ -1,0 +1,17 @@
+# Copy to docker-compose.override.yml and adapt (Installer_Sweeprr.command writes it for you).
+services:
+  sweeprr:
+    volumes:
+      # Every volume holding media, at the same path as Plex sees it (no path mapping needed).
+      # Writable: deletes move files into <share>/.quarantine (rename only, nothing is erased).
+      - /volume1:/volume1
+      # - /volume2:/volume2
+    environment:
+      SWEEPRR_VOLUMES: /volume1
+      # Hardware re-encoding (Intel iGPU, VAAPI). Remove these lines and the two blocks below without /dev/dri.
+      SWEEPRR_ENCODE: "1"
+    devices:
+      - /dev/dri:/dev/dri
+    group_add:
+      # Group owning /dev/dri/renderD128 on the NAS (SSH: stat -c %g /dev/dri/renderD128).
+      - "937"
