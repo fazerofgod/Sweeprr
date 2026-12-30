@@ -53,53 +53,42 @@ Tout est détaillé, questions et dépannage compris, dans le **[tutoriel pas à
 
 ## Comment tout communique
 
+**Au quotidien**
+
+```mermaid
+flowchart TB
+  tel["Téléphone<br/>navigateur"] <-->|"réseau local ou Tailscale"| sweeprr
+  sweeprr["<b>Sweeprr</b><br/>port 8484"] -->|"connexion du compte"| plextv["plex.tv<br/>Internet"]
+  sweeprr <-->|"lecture, rescan"| plex["Plex<br/>port 32400"]
+  sweeprr <--> base[("Base SQLite<br/>choix, réglages, clés")]
+  sweeprr -->|"réduire"| gpu["Puce vidéo Intel<br/>ré-encodage HEVC"]
+  sweeprr -->|"supprimer, restaurer"| medias
+  plex -->|"lit"| medias[("Films et séries<br/>+ .quarantine")]
+  gpu -->|"fichier allégé"| medias
+```
+
+**Avec les applications facultatives**
+
+```mermaid
+flowchart TB
+  sweeprr["<b>Sweeprr</b>"] -->|"chercher plus léger"| sonarr["Sonarr"]
+  prowlarr["Prowlarr"] -->|"sources"| sonarr
+  prowlarr -->|"sources"| radarr["Radarr"]
+  sonarr -->|"télécharge"| qbit["qBittorrent"]
+  radarr -->|"télécharge"| qbit
+  sonarr -->|"remplace la saison"| medias[("Films et séries")]
+  tmdb["TMDb<br/>Internet"] -->|"sagas"| kometa["Kometa"]
+  kometa -->|"collections « Saga »"| plex["Plex"]
+  plex -->|"pile Sagas"| sweeprr
+```
+
+**À l'installation et aux mises à jour**
+
 ```mermaid
 flowchart LR
-  subgraph web["Internet"]
-    github["GitHub<br/>code et image Docker"]
-    plextv["plex.tv<br/>connexion"]
-    tmdb["TMDb<br/>sagas"]
-  end
-
-  mac["Mac<br/>Installer_Sweeprr.command"]
-  tel["Téléphone<br/>navigateur"]
-
-  subgraph nas["NAS Synology"]
-    sweeprr["<b>Sweeprr</b><br/>port 8484"]
-    base[("Base SQLite<br/>choix, réglages, clés")]
-    gpu["Puce vidéo Intel<br/>ré-encodage HEVC"]
-    plex["Plex<br/>port 32400"]
-    medias[("Films et séries<br/>+ dossier .quarantine")]
-    subgraph options["Facultatif"]
-      sonarr["Sonarr"]
-      radarr["Radarr"]
-      prowlarr["Prowlarr"]
-      qbit["qBittorrent"]
-      kometa["Kometa"]
-    end
-  end
-
-  github -->|"code"| mac
-  github -->|"image"| sweeprr
-  mac -->|"installe et met à jour par SSH"| sweeprr
-  tel <-->|"réseau local ou Tailscale"| sweeprr
-
-  sweeprr -->|"autorisation du compte"| plextv
-  sweeprr <-->|"lit la médiathèque, demande un rescan"| plex
-  sweeprr --- base
-  sweeprr -->|"déplace, restaure"| medias
-  sweeprr -->|"réduit"| gpu
-  gpu -->|"fichier allégé"| medias
-  plex -->|"lit"| medias
-
-  sweeprr -->|"cherche plus léger"| sonarr
-  prowlarr -->|"sources"| sonarr
-  prowlarr -->|"sources"| radarr
-  sonarr -->|"télécharge"| qbit
-  radarr -->|"télécharge"| qbit
-  sonarr -->|"remplace la saison"| medias
-  tmdb --> kometa
-  kometa -->|"collections « Saga »"| plex
+  github["GitHub"] -->|"code"| mac["Mac<br/>Installer_Sweeprr"]
+  mac -->|"SSH"| nas["NAS<br/>Container Manager"]
+  github -->|"image Docker"| nas
 ```
 
 - **Ton téléphone ne parle qu'à Sweeprr.** Sweeprr parle à Plex et à Sonarr à sa place : les clés restent sur le NAS.
