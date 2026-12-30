@@ -132,7 +132,7 @@ env $(grep -E '^[A-Z_]+=' .env | xargs) .venv/bin/uvicorn app.main:app --reload
 
 `backend/.env` (non versionné) : `PLEX_URL=…` et `PLEX_TOKEN=…`. Scan : `curl -X POST localhost:8000/api/scan`.
 
-## Sur le téléphone (Tailscale)
+### Essayer sur le téléphone (Tailscale)
 
 Un seul serveur qui sert aussi le front buildé :
 
@@ -157,7 +157,7 @@ npm test
 npm run build
 ```
 
-## Déployer sa copie de travail sur le NAS
+### Déployer sa copie de travail sur le NAS
 
 `scripts/deploy_nas.sh` copie le code **commité** dans le partage monté (`/Volumes/Web/Sweeprr` par défaut), puis `Mettre_a_jour_Sweeprr.command` (ou `sudo docker compose -p sweeprr up -d --build` en SSH) reconstruit. Depuis un clone git, c'est toujours ta copie qui est construite ; sinon l'image publiée à chaque tag `v*` (`.github/workflows/image.yml`) est téléchargée.
 `scripts/test_nas.sh` vérifie l'installateur sur un faux NAS, sans rien installer. `scripts/nas.sh test` fait une vraie première installation à côté de la tienne (port 8485, films en lecture seule), puis la supprime.
