@@ -97,6 +97,49 @@ body {
   height: 100%;
   object-fit: cover;
 }
+/* Season <-> episodes: the whole stage travels, so the poster is no longer singled out. */
+html[data-nav] main {
+  view-transition-name: stage;
+}
+html[data-nav] main * {
+  view-transition-name: none !important;
+}
+::view-transition-group(stage),
+::view-transition-old(stage),
+::view-transition-new(stage) {
+  animation-duration: 380ms;
+  animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  mix-blend-mode: normal;
+}
+html[data-nav='in']::view-transition-old(stage) {
+  animation-name: stage-back;
+}
+html[data-nav='in']::view-transition-new(stage) {
+  animation-name: stage-low;
+}
+html[data-nav='out']::view-transition-old(stage) {
+  z-index: 1; /* the list leaves over the season page */
+  animation-name: stage-low;
+  animation-direction: reverse;
+  animation-timing-function: cubic-bezier(0.64, 0, 0.78, 0); /* reversed: starts fast under the finger */
+}
+html[data-nav='out']::view-transition-new(stage) {
+  animation-name: stage-back;
+  animation-direction: reverse;
+  animation-timing-function: cubic-bezier(0.64, 0, 0.78, 0);
+}
+@keyframes stage-low {
+  from {
+    transform: translateY(60%);
+    opacity: 0;
+  }
+}
+@keyframes stage-back {
+  to {
+    transform: scale(0.92);
+    opacity: 0;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   ::view-transition-group(*),
   ::view-transition-old(*),

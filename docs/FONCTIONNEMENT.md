@@ -46,7 +46,7 @@ L'onglet **Sagas** regroupe les films d'une même saga, du premier au dernier so
 | Glisser à gauche | Supprimer | ← | Choix « supprimer » |
 | Glisser à droite | Garder | → | Choix « garder » (la carte ne revient plus) |
 | Glisser en haut ou en bas | — | ↓ | Ouvre la vue liste (**Échap** revient à l'affiche) |
-| Au dos de la carte, glisser vers le bas | — | ↓ | Revient à la vue liste. Si le contenu a défilé, le glissement le remonte d'abord |
+| Au dos de la carte, glisser vers le bas | — | ↓ | Revient à la vue liste. Si le contenu a défilé, le glissement le remonte d'abord. Glisser à gauche ou à droite n'y fait rien |
 | Dans le menu ☰, glisser vers la droite | — | Échap | Ferme le menu (toucher à côté aussi) |
 | — | Réduire | — | Ouvre le dos pour choisir le niveau, puis choix « réduire » |
 | — | Passer | ↑ | Rien n'est enregistré : la carte retourne au fond de la pile |
@@ -59,10 +59,12 @@ Chaque film y est un bandeau : image, titre, poids et mention **Doublon**. La li
 
 - **Tap** sur un bloc : il redevient l'affiche. **ⓘ** : la même chose, côté détails.
 - **Glisser un bloc** à gauche ou à droite : supprimer ou garder, comme sur l'affiche. Désactivable (menu ☰ → Tri et gestes → **Glisser dans la liste**).
+- **Rechercher** : en haut de la liste, tire un peu vers le bas. Le champ apparaît au-dessus du premier bloc ; repousse la liste pour le ranger. La recherche porte sur toute la pile.
 
 ### Les épisodes d'une saison
 Une saison s'ouvre comme un sous-dossier : chaque épisode y est une carte, à garder, supprimer, dédoublonner, réduire ou remplacer par une version plus légère. Les épisodes ne sont lus dans Plex qu'à l'ouverture, et n'apparaissent ni dans les piles ni dans les compteurs.
 
+- **Revenir à la saison** : chevron en haut à gauche, Échap, ou un grand tirage vers le bas en haut de la liste (« Relâche pour revenir à la saison »). Un petit tirage montre la recherche.
 - **Le choix d'un épisode l'emporte sur celui de la saison.** Supprimer ou réduire la saison laisse de côté tout épisode qui a son propre choix (« Garder » compris), qui est en quarantaine ou en cours de remplacement. La Revue ne compte que les fichiers encore concernés.
 - **Deux épisodes dans un même fichier** (S01E03-E04) ne font qu'une carte : supprimer l'un supprimerait l'autre.
 - **Saison déjà traitée** (en quarantaine, en conversion, réduite ou en remplacement) : ses épisodes ne peuvent plus être choisis tant qu'elle n'est pas restaurée ou terminée. Dans l'autre sens, une saison dont un épisode est à supprimer ou à réduire ne peut pas être remplacée.

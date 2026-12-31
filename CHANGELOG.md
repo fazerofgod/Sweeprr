@@ -2,6 +2,16 @@
 
 Versions au format [SemVer](https://semver.org/lang/fr/). La version courante est dans le fichier `VERSION` (affichée dans Réglages et renvoyée par `/api/health`).
 
+## [0.16.0] — 2026-12-31
+
+### Ajouté
+- **Tirer pour revenir** : dans la liste des épisodes, un grand tirage vers le bas ramène à la page de la saison.
+- Animation entre la saison et ses épisodes : la liste monte par-dessus la saison, et redescend au retour.
+
+### Modifié
+- Au dos d'une carte, glisser à gauche ou à droite ne supprime et ne garde plus rien.
+- **Tirer pour rechercher** : dans la vue liste, la recherche se cache au-dessus du premier bloc. Tire un peu la liste pour la voir, repousse-la pour la ranger. Avant, elle n'apparaissait qu'après avoir défilé.
+
 ## [0.15.1] — 2026-12-31
 
 ### Ajouté

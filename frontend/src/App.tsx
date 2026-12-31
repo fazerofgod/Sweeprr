@@ -35,6 +35,17 @@ const EXIT: Record<Exit, string> = {
 const PAGE = 20
 // The list block grows into the poster (and back) where the browser can; instant change elsewhere.
 const morph = (f: () => void) => (document.startViewTransition ? document.startViewTransition(() => flushSync(f)) : void f())
+// Season <-> episodes: the list rises over the season page, and slides back down when leaving (see index.css).
+let trip = 0
+const travel = (way: 'in' | 'out', f: () => void) => {
+  const root = document.documentElement
+  const mine = ++trip
+  root.dataset.nav = way
+  const end = () => void (mine === trip && delete root.dataset.nav)
+  const t = morph(f)
+  if (t) t.finished.then(end, end)
+  else end()
+}
 
 export default function App() {
   const [stats, setStats] = useState<Stats>({ counts: {}, disk: null })
@@ -321,7 +332,7 @@ export default function App() {
         setOpening(false)
         if (ctl.signal.aborted || now.exit) return // the season is leaving the pile
         const decided = new Set(now.history?.map((i) => i.card.id))
-        morph(() => {
+        travel('in', () => {
           setFolder({ season, total: rows.length, saved: { cards: now.cards, done: now.done, focusId: now.focusId, want: now.want, query: now.query } })
           setCards(rows.filter((r) => !r.action && !decided.has(r.card.id)).map((r) => r.card))
           setDone(true) // the whole season is here: no paging in a folder
@@ -343,15 +354,17 @@ export default function App() {
     const { folder, exit } = here.current
     if (!folder || exit) return // the leaving card would take the focus away from the season
     const { season, saved } = folder
-    setFolder(null)
-    setCards(saved.cards.some((c) => c.id === season.id) ? saved.cards : [season, ...saved.cards])
-    setDone(saved.done)
-    setFocusId(season.id)
-    setWant(saved.want)
-    setQuery(saved.query)
-    setList(false)
-    setControls(false)
-    setFlipped(true)
+    travel('out', () => {
+      setFolder(null)
+      setCards(saved.cards.some((c) => c.id === season.id) ? saved.cards : [season, ...saved.cards])
+      setDone(saved.done)
+      setFocusId(season.id)
+      setWant(saved.want)
+      setQuery(saved.query)
+      setList(false)
+      setControls(false)
+      setFlipped(true)
+    })
   }, [])
   const replaceTop = (r: Release) =>
     fetch('/api/sonarr/replace', {
@@ -539,11 +552,12 @@ export default function App() {
     setFocusId(card.id) // the confirmation and duplicates dialogs read the current card
     act(action, undefined, false, card)
   }
-  const { offset: drag, dragging, handlers } = useSwipe((g, _dx, dy) => {
+  const { offset, dragging, handlers } = useSwipe((g, _dx, dy) => {
     if (g === 'tap') onTap()
-    else if (g !== 'list') act(side(g))
+    else if (g !== 'list') !flipped && act(side(g)) // the back is for reading: no choice by swiping there
     else if (!flipped || dy > 0) openList() // on the back, up belongs to its content
   })
+  const drag = flipped ? { x: 0, y: offset.y } : offset
 
   useEffect(() => {
     const keys: Record<string, () => void> = {
@@ -748,6 +762,8 @@ export default function App() {
             onInfo={(id) => closeList(id, true)}
             onAct={actOn}
             onMore={() => setWant(cards.length + 1)}
+            onBack={folder ? leaveFolder : undefined}
+            haptics={settings.haptics}
           />
         ) : (
         <div className="relative h-full aspect-[2/3] max-w-full perspective-[1200px]">

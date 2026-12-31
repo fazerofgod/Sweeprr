@@ -1,5 +1,5 @@
-import { Copy as CopyIcon, Info, Search, X } from 'lucide-react'
-import { useLayoutEffect, useRef, useState } from 'react'
+import { ChevronLeft, Copy as CopyIcon, Info, Search, X } from 'lucide-react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Overlay, copyCount, formatSize, seasonTag, shortTitle, type CardData } from './Card'
 import { matches } from './filter'
 import { preview, useSwipe, type Action } from './useSwipe'
@@ -20,21 +20,95 @@ type ListProps = {
   query: string
   onQuery: (q: string) => void
   done: boolean // every page is loaded
+  onBack?: () => void // season folder: a long pull from the top leaves it
+  haptics: boolean
 } & RowProps
 
-const TOP = 80 // scrolling down past this brings the search bar in
+const FIELD = 52 // px: the search field (44) and the gap under it, scrolled out of sight at rest
+const NEAR = FIELD + 120 // px from the top (a block): a pull started there can still leave the folder
+const ARMED = 40 // px pulled past the field: letting go leaves the folder
 
-export function List({ cards, current, leaving, onMore, query, onQuery, done, ...row }: ListProps) {
+export function List({ cards, current, leaving, onMore, query, onQuery, done, onBack, haptics, ...row }: ListProps) {
   const box = useRef<HTMLDivElement>(null)
   const input = useRef<HTMLInputElement>(null)
-  const last = useRef(0)
-  const [revealed, setRevealed] = useState(false)
+  const touching = useRef(false)
+  const timer = useRef(0)
+  const [armed, setArmed] = useState(false)
   // Only on opening: later changes of the current card must not move the list under the finger.
   useLayoutEffect(() => {
-    box.current?.querySelector('[data-current]')?.scrollIntoView({ block: 'center' })
-    last.current = box.current?.scrollTop ?? 0 // that jump is not the user scrolling down
+    const el = box.current!
+    el.querySelector('[data-current]')?.scrollIntoView({ block: 'center' })
+    if (!query) el.scrollTop = Math.max(el.scrollTop, FIELD)
   }, [])
-  const visible = revealed || query !== ''
+  // At rest the field is either fully shown or fully tucked away.
+  const settle = () => {
+    window.clearTimeout(timer.current)
+    timer.current = window.setTimeout(() => {
+      const el = box.current
+      if (!el || touching.current || el.scrollTop <= 0 || el.scrollTop >= FIELD || input.current?.value || document.activeElement === input.current) return
+      const calm = matchMedia('(prefers-reduced-motion: reduce)').matches
+      el.scrollTo({ top: el.scrollTop < FIELD / 2 ? 0 : FIELD, behavior: calm ? 'auto' : 'smooth' })
+    }, 100)
+  }
+  const back = useRef(onBack)
+  back.current = onBack
+  const folder = !!onBack
+  useEffect(() => {
+    const el = box.current!
+    let from: { x: number; y: number; top: number } | null = null
+    let pulling = false
+    let ready = false
+    const pull = (px: number) => {
+      el.style.setProperty('--pull', String(px))
+      if (ready !== px >= ARMED) {
+        ready = !ready
+        setArmed(ready)
+        if (ready && haptics) navigator.vibrate?.(12)
+      }
+    }
+    const start = (e: TouchEvent) => {
+      touching.current = true
+      const t = e.touches[0]
+      from = folder && e.touches.length === 1 && el.scrollTop <= NEAR ? { x: t.clientX, y: t.clientY, top: el.scrollTop } : null
+    }
+    // The browser cannot hand a scroll over to us halfway: in a folder, a pull from the top is ours from its first move.
+    const move = (e: TouchEvent) => {
+      if (!from) return
+      const dy = e.touches[0].clientY - from.y
+      if (!pulling) {
+        if (dy <= 0 || dy < Math.abs(e.touches[0].clientX - from.x)) return void (from = null)
+        pulling = true
+        el.dataset.pulling = ''
+      }
+      if (e.cancelable) e.preventDefault()
+      el.scrollTop = Math.max(from.top - dy, 0)
+      pull(Math.min(Math.max(dy - from.top, 0) / 2, 2 * ARMED))
+    }
+    const end = (e: TouchEvent) => {
+      touching.current = e.touches.length > 0
+      const leave = ready && e.type === 'touchend'
+      from = null
+      pulling = false
+      // Leaving: the list slides away from where the finger let it go.
+      if (leave) back.current?.()
+      window.setTimeout(() => {
+        delete el.dataset.pulling
+        pull(0)
+      }, leave ? 400 : 0)
+      settle()
+    }
+    el.addEventListener('touchstart', start, { passive: true })
+    el.addEventListener('touchmove', move, { passive: false })
+    el.addEventListener('touchend', end)
+    el.addEventListener('touchcancel', end)
+    return () => {
+      window.clearTimeout(timer.current)
+      el.removeEventListener('touchstart', start)
+      el.removeEventListener('touchmove', move)
+      el.removeEventListener('touchend', end)
+      el.removeEventListener('touchcancel', end)
+    }
+  }, [folder, haptics])
   const found = query.trim() ? cards.filter((c) => matches(c, query)) : cards
   const type = (q: string) => {
     onQuery(q)
@@ -45,64 +119,72 @@ export function List({ cards, current, leaving, onMore, query, onQuery, done, ..
       ref={box}
       onScroll={(e) => {
         const el = e.currentTarget
-        const y = el.scrollTop
-        if (y > TOP && y > last.current) setRevealed(true)
-        else if (y <= 0 && !query && document.activeElement !== input.current) setRevealed(false)
-        last.current = y
-        if (el.scrollHeight - y - el.clientHeight < 2 * el.clientHeight) onMore()
+        settle()
+        if (el.scrollHeight - el.scrollTop - el.clientHeight < 2 * el.clientHeight) onMore()
       }}
-      className="h-full w-full flex flex-col overflow-x-hidden overflow-y-auto overscroll-contain no-scrollbar"
+      className="group relative h-full w-full overflow-x-hidden overflow-y-auto overscroll-contain no-scrollbar"
     >
-      {/* No height: the bar floats over the blocks and never shifts them. */}
-      <div className="sticky top-0 z-10 h-0 shrink-0">
-        <div
-          inert={!visible}
-          className={`flex items-center gap-2 h-11 pl-3 pr-1 rounded-xl border border-zinc-700 bg-zinc-900/95 backdrop-blur shadow-lg transition duration-[240ms] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
-            visible ? 'opacity-100 translate-y-0' : 'opacity-0 -translate-y-3 pointer-events-none'
+      {folder && (
+        <p
+          aria-hidden
+          className={`absolute inset-x-0 top-0 mx-auto w-fit h-7 px-3 rounded-full flex items-center gap-1 text-[11px] font-semibold pointer-events-none transition-colors duration-150 ${
+            armed ? 'bg-white text-zinc-900' : 'bg-zinc-800 text-zinc-300'
           }`}
+          style={{ opacity: 'calc((var(--pull, 0) - 12) / 20)', transform: 'translateY(calc((var(--pull, 0) - 32) * 0.5px))' }}
         >
-          <Search className="size-4 shrink-0 text-zinc-400" aria-hidden />
-          <input
-            ref={input}
-            type="text"
-            inputMode="search"
-            enterKeyHint="search"
-            autoComplete="off"
-            autoCorrect="off"
-            aria-label="Rechercher dans la liste"
-            placeholder="Rechercher"
-            value={query}
-            onChange={(e) => type(e.target.value)}
-            onBlur={() => !query && (box.current?.scrollTop ?? 0) <= 0 && setRevealed(false)}
-            onKeyDown={(e) => {
-              // An empty field lets Escape through, which closes the list.
-              if (e.key === 'Escape' && !query) return
-              e.stopPropagation()
-              if (e.key === 'Escape') type('')
-            }}
-            className="min-w-0 flex-1 bg-transparent text-base text-zinc-100 placeholder:text-zinc-500 outline-none"
-          />
-          {query && (
-            <button
-              type="button"
-              aria-label="Effacer la recherche"
-              onMouseDown={(e) => e.preventDefault()} // the field keeps the focus, and the phone its keyboard
-              onClick={() => {
-                type('')
-                input.current?.focus()
+          <ChevronLeft className="size-3.5" />
+          {armed ? 'Relâche pour revenir à la saison' : 'Tire pour revenir à la saison'}
+        </p>
+      )}
+      <div
+        className="min-h-[calc(100%+52px)] group-data-pulling:transition-none transition-transform duration-[240ms] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none"
+        style={{ transform: folder ? 'translateY(calc(var(--pull, 0) * 1px))' : undefined }}
+      >
+        {/* First item of the list, above its resting position: a small pull shows it. It stays in view during a search. */}
+        <div className={`h-13 pb-2 ${query ? 'sticky top-0 z-10' : ''}`}>
+          <div className="flex items-center gap-2 h-11 pl-3 pr-1 rounded-xl border border-zinc-700 bg-zinc-900/95 backdrop-blur shadow-lg">
+            <Search className="size-4 shrink-0 text-zinc-400" aria-hidden />
+            <input
+              ref={input}
+              type="text"
+              inputMode="search"
+              enterKeyHint="search"
+              autoComplete="off"
+              autoCorrect="off"
+              aria-label="Rechercher dans la liste"
+              placeholder="Rechercher"
+              value={query}
+              onChange={(e) => type(e.target.value)}
+              onBlur={settle}
+              onKeyDown={(e) => {
+                // An empty field lets Escape through, which closes the list.
+                if (e.key === 'Escape' && !query) return
+                e.stopPropagation()
+                if (e.key === 'Escape') type('')
               }}
-              className="size-9 shrink-0 rounded-lg flex items-center justify-center text-zinc-300"
-            >
-              <X className="size-4" />
-            </button>
-          )}
+              className="min-w-0 flex-1 bg-transparent text-base text-zinc-100 placeholder:text-zinc-500 outline-none"
+            />
+            {query && (
+              <button
+                type="button"
+                aria-label="Effacer la recherche"
+                onMouseDown={(e) => e.preventDefault()} // the field keeps the focus, and the phone its keyboard
+                onClick={() => {
+                  type('')
+                  input.current?.focus()
+                }}
+                className="size-9 shrink-0 rounded-lg flex items-center justify-center text-zinc-300"
+              >
+                <X className="size-4" />
+              </button>
+            )}
+          </div>
         </div>
+        {!found.length && <p className="py-8 text-center text-sm text-zinc-500">{done ? 'Aucun résultat' : 'Chargement…'}</p>}
+        {found.map((c) => (
+          <Row key={c.id} card={c} current={c.id === current} leaving={c.id === current ? leaving : null} {...row} />
+        ))}
       </div>
-      {query !== '' && <div className="h-13 shrink-0" />}
-      {!found.length && <p className="py-8 text-center text-sm text-zinc-500">{done ? 'Aucun résultat' : 'Chargement…'}</p>}
-      {found.map((c) => (
-        <Row key={c.id} card={c} current={c.id === current} leaving={c.id === current ? leaving : null} {...row} />
-      ))}
     </div>
   )
 }
@@ -110,7 +192,8 @@ export function List({ cards, current, leaving, onMore, query, onQuery, done, ..
 function Row({ card, current, leaving, swipe, side, onOpen, onInfo, onAct }: { card: CardData; current: boolean; leaving: Action | null } & RowProps) {
   // Taps are the buttons' own clicks, and a vertical drag is the list scrolling.
   const { offset, dragging, handlers } = useSwipe((g) => g !== 'tap' && g !== 'list' && onAct(card, side(g)))
-  const drag = preview(offset.x, 0)
+  const x = Math.abs(offset.x) > Math.abs(offset.y) ? offset.x : 0 // a pull of the whole list is not a swipe
+  const drag = preview(x, 0)
   const stamp = leaving ?? (swipe ? side(drag.action) : null)
   return (
     <div
@@ -121,7 +204,7 @@ function Row({ card, current, leaving, swipe, side, onOpen, onInfo, onAct }: { c
       }`}
       style={{
         viewTransitionName: current ? 'poster' : undefined,
-        transform: leaving ? `translateX(${side(leaving) === 'delete' ? '-' : ''}130%)` : `translateX(${offset.x}px)`,
+        transform: leaving ? `translateX(${side(leaving) === 'delete' ? '-' : ''}130%)` : `translateX(${x}px)`,
         opacity: leaving ? 0 : 1,
         marginBottom: leaving ? '-7rem' : undefined, // the next blocks slide up instead of jumping
       }}
