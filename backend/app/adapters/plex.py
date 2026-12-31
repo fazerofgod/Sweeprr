@@ -1,6 +1,7 @@
-"""Plex connector: movies and TV seasons (never single episodes) -> Card."""
+"""Plex connector: movies and TV seasons -> Card. Episodes are read only when a season is opened."""
 
 import os
+import re
 from collections.abc import Iterator
 
 import httpx
@@ -56,7 +57,10 @@ def _parts(item: dict) -> list[dict]:
 def _streams(c: httpx.Client, rating_key: str) -> dict:
     r = c.get(f"/library/metadata/{rating_key}")
     r.raise_for_status()
-    item = r.json()["MediaContainer"]["Metadata"][0]
+    return _stream_info(r.json()["MediaContainer"]["Metadata"][0])
+
+
+def _stream_info(item: dict) -> dict:
     streams = [s for p in _parts(item) for s in p.get("Stream", [])]
     # Encoding details from the first file only (the one an encoder would process first).
     first = (_parts(item) or [{}])[0].get("Stream", [])
@@ -97,6 +101,10 @@ def _video(item: dict) -> dict:
 
 def _files(parts: list[dict]) -> list[dict]:
     return [{"path": p["file"], "size": p.get("size", 0)} for p in parts if p.get("file")]
+
+
+def _unique(files: list[dict]) -> list[dict]:
+    return list({f["path"]: f for f in files}.values())
 
 
 def _versions(item: dict) -> list[dict]:
@@ -171,7 +179,7 @@ def seasons(c: httpx.Client, section: str) -> Iterator[Card]:
         if not eps:
             continue
         show = shows.get(s["parentRatingKey"], {})
-        files = _files([p for e in eps for p in _parts(e)])
+        files = _unique(_files([p for e in eps for p in _parts(e)]))  # a double episode is one file
         viewed = [e["lastViewedAt"] for e in eps if e.get("lastViewedAt")]
         yield Card(
             id=f"plex:{s['ratingKey']}",
@@ -180,7 +188,7 @@ def seasons(c: httpx.Client, section: str) -> Iterator[Card]:
             library="series",
             title=f"{s.get('parentTitle', '')} — {s['title']}",
             year=show.get("year") or s.get("parentYear"),
-            size_bytes=sum(p.get("size", 0) for e in eps for p in _parts(e)),
+            size_bytes=sum(f["size"] for f in files),
             path=_path(files),
             thumb_url=s.get("thumb") or s.get("parentThumb"),
             meta={
@@ -197,6 +205,65 @@ def seasons(c: httpx.Client, section: str) -> Iterator[Card]:
                 **_streams(c, eps[0]["ratingKey"]),
             },
         )
+
+
+def episodes(c: httpx.Client, season: Card) -> list[Card]:
+    """The season's episodes as cards. Episodes sharing a file make a single card: deleting one would delete the other."""
+
+    def get(path: str) -> list[dict]:
+        r = c.get(path)
+        r.raise_for_status()
+        return r.json()["MediaContainer"].get("Metadata", [])
+
+    keys = [e["ratingKey"] for e in get(f"/library/metadata/{season.id.removeprefix('plex:')}/children")]
+    items = [e for n in range(0, len(keys), 50) for e in get(f"/library/metadata/{','.join(keys[n : n + 50])}")]
+    groups: list[tuple[set[str], list[dict]]] = []
+    for e in sorted(items, key=lambda e: e.get("index") or 0):
+        paths = {f["path"] for f in _files(_parts(e))}
+        if not paths:
+            continue
+        shared = [g for g in groups if g[0] & paths]
+        merged = (paths.union(*(g[0] for g in shared)), [x for g in shared for x in g[1]] + [e])
+        groups = [g for g in groups if g not in shared] + [merged]
+    return [_episode(season, eps) for _, eps in sorted(groups, key=lambda g: g[1][0].get("index") or 0)]
+
+
+def _episode(season: Card, eps: list[dict]) -> Card:
+    first = eps[0]
+    media = {tuple(p.get("file") for p in m.get("Part", [])): m for e in eps for m in e.get("Media", [])}
+    item = {**first, "Media": list(media.values())}
+    files = _unique(_files(_parts(item)))
+    numbers = [e.get("index") or 0 for e in eps]
+    code = f"S{first.get('parentIndex') or 0:02d}E{numbers[0]:02d}" + (f"-E{numbers[-1]:02d}" if len(eps) > 1 else "")
+    return Card(
+        id=f"plex:{first['ratingKey']}",
+        source="plex",
+        kind="episode",
+        library="series",
+        title=f"{first.get('grandparentTitle', '')} — {code} · {' / '.join(e.get('title', '') for e in eps)}",
+        year=first.get("year"),
+        size_bytes=sum(f["size"] for f in files),
+        path=_path(files),
+        thumb_url=first.get("thumb") or season.thumb_url,
+        meta={
+            "last_viewed_at": max((e["lastViewedAt"] for e in eps if e.get("lastViewedAt")), default=None),
+            "view_count": max(e.get("viewCount", 0) for e in eps),
+            "section": season.meta.get("section"),
+            "season_id": season.id,
+            "index": numbers[0],
+            "files": files,
+            "versions": _versions(item),
+            **_video(item),
+            **_stream_info(item),
+            "imdb_id": season.meta.get("imdb_id"),  # the show's: that is how Sonarr finds it
+        },
+    )
+
+
+def episode_code(card: Card) -> str:
+    """"Show — S01E03-E04", the episode titles left out."""
+    m = re.match(r".*? — S\d+E\d+(?:-E\d+)?", card.title)
+    return m[0] if m else card.title
 
 
 def scan(c: httpx.Client) -> Iterator[Card]:
@@ -242,6 +309,8 @@ def trailer_url(c: httpx.Client, extra_key: str) -> str | None:
 def dup_key(card: Card) -> tuple:
     if card.kind == "movie" and card.meta.get("imdb_id"):
         return ("imdb", card.meta["imdb_id"])
+    if card.kind == "episode":
+        return (card.kind, episode_code(card).casefold(), card.year)
     return (card.kind, card.title.casefold(), card.year)
 
 

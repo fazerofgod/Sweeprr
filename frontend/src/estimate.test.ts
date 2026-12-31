@@ -46,3 +46,8 @@ test('fallbacks and refusals', () => {
   expect(estimate({ kind: 'movie', size_bytes: 1e9, meta: { codec: 'h264' } })).toBeNull() // no duration
   expect(resolve(film('h264', 4e9), 0)).toEqual({ level: 0, video_kbps: 4500 })
 })
+
+test('an episode is estimated like a film', () => {
+  const c = film('h264', 4e9)
+  expect(estimate({ ...c, kind: 'episode' })).toEqual(estimate(c))
+})

@@ -1,4 +1,4 @@
-import { Copy as CopyIcon, Info, Layers, Loader2, Play, Search } from 'lucide-react'
+import { Copy as CopyIcon, Info, Layers, ListVideo, Loader2, Play, Search } from 'lucide-react'
 import { useEffect, useRef, type ReactNode } from 'react'
 import type { Copy } from './Dedupe'
 import { estimateBytes, type Reduction, type Track } from './estimate'
@@ -34,6 +34,8 @@ export type CardData = {
     saga?: string | null
     saga_count?: number
     saga_size?: number
+    season_id?: string // episodes only: the season card
+    index?: number // episodes only: rank in the season
   }
 }
 
@@ -42,6 +44,13 @@ export const inSaga = (c: CardData) => (c.meta.saga_count ?? 0) >= 2
 
 /** Copies of the same film or season (0 when there is only one). */
 export const copyCount = (c: CardData) => c.meta.copies?.length ?? 0
+
+/** Episodes are read inside their season's folder: "S05E01 · Titre" is enough there. */
+export const shortTitle = (c: CardData) => (c.kind === 'episode' ? c.title.replace(/^.*— (?=S\d+E\d+)/, '') : c.title)
+
+/** What to type in a film site's search: the series for a season or an episode. */
+export const searchTitle = (c: CardData) =>
+  c.kind === 'season' ? c.title.split(' — ')[0] : c.kind === 'episode' ? c.title.replace(/ — S\d+E\d+.*$/, '') : c.title
 
 export const LIBRARIES: Record<string, string> = { all: 'Tous', films: 'Films', sagas: 'Sagas', series: 'Séries', duplicates: 'Doublons', audio: 'Audio', photos: 'Photos' }
 
@@ -72,6 +81,9 @@ type Extra = {
   onDedupe: () => void
   onLighter: () => void
   onSaga: () => void
+  onEpisodes: () => void
+  loadingEpisodes: boolean
+  sorted: number // episodes of this season that already have a choice
   searching: boolean // looking for lighter releases (~30 s)
   controls: ReactNode
   raised: boolean
@@ -110,9 +122,9 @@ const FileRow = ({ path, size }: { path: string; size: string }) => (
   </div>
 )
 
-function Back({ card, onTrailer, onReduce, onDedupe, onLighter, onSaga, searching, level, reduceOpen, onOpenReduce }: { card: CardData } & Pick<Extra, 'onTrailer' | 'onDedupe' | 'onLighter' | 'onSaga' | 'searching' | 'onReduce' | 'level' | 'reduceOpen' | 'onOpenReduce'>) {
+function Back({ card, onTrailer, onReduce, onDedupe, onLighter, onSaga, onEpisodes, loadingEpisodes, sorted, searching, level, reduceOpen, onOpenReduce }: { card: CardData } & Omit<Extra, 'onDetails' | 'controls' | 'raised'>) {
   const m = card.meta
-  const q = encodeURIComponent(card.kind === 'season' ? card.title.split(' — ')[0] : card.title)
+  const q = encodeURIComponent(searchTitle(card))
   // Sliding down closes the card, but only from the top of the content; further down it scrolls. The browser would take
   // that drag for a scroll and cancel the swipe: refused by hand, as Safari has no touch-action for one direction.
   const box = useRef<HTMLDivElement>(null)
@@ -193,6 +205,15 @@ function Back({ card, onTrailer, onReduce, onDedupe, onLighter, onSaga, searchin
         )}
 
         <div className="flex flex-col gap-2 mt-3">
+          {card.kind === 'season' && (
+            <button type="button" disabled={loadingEpisodes} onClick={onEpisodes} className={BACK_BTN}>
+              {loadingEpisodes ? <Loader2 className="size-4 shrink-0 animate-spin text-violet-300" aria-hidden /> : <ListVideo className="size-4 shrink-0 text-violet-300" aria-hidden />}
+              Épisodes
+              <span className="ml-auto shrink-0 text-[11px] text-zinc-400 tabular-nums">
+                {m.episode_count} épisode{(m.episode_count ?? 0) > 1 && 's'}{sorted > 0 && ` · ${sorted} trié${sorted > 1 ? 's' : ''}`}
+              </span>
+            </button>
+          )}
           {inSaga(card) && (
             <button type="button" onClick={onSaga} className={BACK_BTN}>
               <Layers className="size-4 shrink-0 text-indigo-300" aria-hidden />
@@ -202,7 +223,7 @@ function Back({ card, onTrailer, onReduce, onDedupe, onLighter, onSaga, searchin
               </span>
             </button>
           )}
-          {(card.kind === 'movie' || card.kind === 'season') && (
+          {(card.kind === 'movie' || card.kind === 'season' || card.kind === 'episode') && (
             <button type="button" disabled={searching} onClick={onLighter} className={BACK_BTN}>
               {searching ? <Loader2 className="size-4 shrink-0 animate-spin text-emerald-300" aria-hidden /> : <Search className="size-4 shrink-0 text-emerald-300" aria-hidden />}
               {searching ? 'Recherche en cours…' : 'Trouver plus léger'}
@@ -281,24 +302,29 @@ const Stamp = ({ cls, title, sub }: { cls: string; title: string; sub: string })
 const SHADOW = 'shadow-[0_24px_60px_rgba(0,0,0,0.65)]'
 
 export function Poster({ card }: { card: CardData }) {
+  // An episode's picture is a 16:9 still without any text: shown whole, its title written under it.
+  const still = card.kind === 'episode'
   // ?v= busts browser caches when the server-side thumbnail changes (now: Kometa-free poster).
   return (
     // The title sits behind: seen while the poster loads, or when Plex has none.
     <div className="relative size-full overflow-hidden bg-zinc-900 pointer-events-none">
-      <p className="absolute inset-0 flex items-center justify-center p-8 text-center text-lg font-semibold text-zinc-400" aria-hidden>
-        {card.title}
-      </p>
+      {!still && (
+        <p className="absolute inset-0 flex items-center justify-center p-8 text-center text-lg font-semibold text-zinc-400" aria-hidden>
+          {card.title}
+        </p>
+      )}
       {/* Phones are taller than a poster: show it whole, over a blurred copy that fills the strip left for the buttons. */}
-      {['absolute inset-0 object-cover scale-110 blur-2xl brightness-75', 'relative object-contain object-top'].map((cls, i) => (
+      {['absolute inset-0 size-full object-cover scale-110 blur-2xl brightness-75', still ? 'relative w-full aspect-video object-contain' : 'relative size-full object-contain object-top'].map((cls, i) => (
         <img
           key={cls}
           src={`/api/thumb/${card.id}?v=clean`}
           alt={i ? card.title : ''}
           draggable={false}
           onError={(e) => (e.currentTarget.hidden = true)}
-          className={`size-full ${cls}`}
+          className={cls}
         />
       ))}
+      {still && <p className="relative px-3 pt-3 text-center text-lg font-semibold leading-snug text-white line-clamp-3 drop-shadow">{shortTitle(card)}</p>}
     </div>
   )
 }

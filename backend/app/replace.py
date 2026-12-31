@@ -1,4 +1,4 @@
-"""Replace a season (Sonarr) or a film (Radarr) by another release: they download, rename and swap; Sweeprr follows
+"""Replace a season or an episode (Sonarr) or a film (Radarr) by another release: they download, rename and swap; Sweeprr follows
 and unblocks the import. A film goes through the same steps: its only "episode" is the film itself.
 
 Sonarr refuses to import a file it scores lower than the current one, which is often the case of a lighter one.
@@ -69,7 +69,10 @@ def start_replacement(card: Card, indexer_id: int, guid: str) -> None:
                 "old_files": old,
                 "episodes": [e["id"] for e in episodes if e.get("episodeFileId") in old],
             }
-            if not job["episodes"]:
+            if card.kind == "episode":
+                job |= {"episode": True, "old_paths": [f["path"] for f in where["files"]]}
+            # An episode release was checked against these exact episodes.
+            if not job["episodes"] or (card.kind == "episode" and set(job["episodes"]) != set(where["episodes"])):
                 raise SonarrError("La saison a changé dans Sonarr : relance la recherche")
         # Saved before the download starts: a restart or a lost answer still leaves something to follow.
         if not db.add_replacement(card.id, job):
@@ -98,6 +101,8 @@ def _importable(files: list[dict], job: dict, waiting: set[int]) -> list[dict]:
             bad.append("mauvais film")
         elif not film and ((f.get("series") or {}).get("id") != job["series_id"] or f.get("seasonNumber") != job["season"]):
             bad.append("mauvaise série ou saison")
+        if job.get("episode") and not ids <= set(job["episodes"]):
+            bad.append("le fichier couvre un épisode non visé")
         if bad:
             refused = refused or bad[0]
             continue
@@ -132,6 +137,15 @@ def _download_id(c, job: dict, created: float) -> str | None:
 
 def _season_done(c, card: Card, job: dict) -> None:
     files = [f for f in call(c, "GET", "/episodefile", params={"seriesId": job["series_id"]}) if f["seasonNumber"] == job["season"]]
+    old = {f["path"] for f in card.meta.get("files", [])}
+    new = {f["path"] for f in files}
+    for e in db.all_cards():  # the old episodes are gone with their files, and their "keep" with them
+        if e.kind != "episode" or db.pending_moves(e.id) or (db.queue_item(e.id) or ("keep",))[0] != "keep":
+            continue
+        paths = {f["path"] for f in e.meta.get("files", [])}
+        if (e.meta.get("season_id") == card.id or paths & old) and not paths & new:
+            db.remove_action(e.id)
+            db.drop_card(e.id)
     card.meta["files"] = [{"path": f["path"], "size": f["size"]} for f in files]
     card.size_bytes, card.path = sum(f["size"] for f in files), plex._path(card.meta["files"])
     codec = ((files[0].get("mediaInfo") or {}).get("videoCodec") or "").lower()
@@ -140,10 +154,8 @@ def _season_done(c, card: Card, job: dict) -> None:
     db.upsert_cards([card])
 
 
-def _film_done(c, card: Card, job: dict) -> None:
-    """The card holds the new file, plus the old ones Radarr did not manage: those are proposed for deletion."""
-    new = call(c, "GET", "/moviefile", params=_scope(job))[0]
-    left = [{"path": p, "size": Path(p).stat().st_size} for p in job["old_paths"] if p != new["path"] and Path(p).is_file()]
+def _take(card: Card, new: dict, left: list[dict]) -> None:
+    """The card holds the new file, plus `left`: its other files still on disk."""
     codec = CODEC.get(((new.get("mediaInfo") or {}).get("videoCodec") or "").lower(), card.meta.get("codec"))
     height = ((new.get("quality") or {}).get("quality") or {}).get("resolution")
     resolution = "4k" if height == 2160 else str(height) if height else card.meta.get("resolution")  # Plex's names
@@ -156,15 +168,33 @@ def _film_done(c, card: Card, job: dict) -> None:
     card.meta |= {"bitrate": None, "video_bitrate": None} | ({} if left else {"codec": codec, "resolution": resolution})
     db.upsert_cards([card])
     db.upsert_cards(plex.mark_duplicates(db.all_cards()))
+
+
+def _film_done(c, card: Card, job: dict) -> None:
+    """The old files Radarr did not manage stay: those are proposed for deletion."""
+    new = call(c, "GET", "/moviefile", params=_scope(job))[0]
+    left = [{"path": p, "size": Path(p).stat().st_size} for p in job["old_paths"] if p != new["path"] and Path(p).is_file()]
+    _take(card, new, left)
     if left:
         db.set_action(card.id, "delete", {"files": [f["path"] for f in left]})
+
+
+def _episode_done(c, card: Card, job: dict) -> None:
+    """Other versions of the episode stay where they are; its season lists the new file instead of the old one."""
+    held = next(e["episodeFileId"] for e in call(c, "GET", "/episode", params=_scope(job)) if e["id"] == job["episodes"][0])
+    new = next(f for f in call(c, "GET", "/episodefile", params={"seriesId": job["series_id"]}) if f["id"] == held)
+    gone = {*job["old_paths"], new["path"]}
+    db.swap_files(set(job["old_paths"]), [{"path": new["path"], "size": new["size"]}])
+    _take(card, new, [f for f in card.meta.get("files", []) if f["path"] not in gone])
+    db.keep_from_season(card.id)
 
 
 def _finish(c, card_id: str, job: dict) -> None:
     card = db.get_card(card_id)
     if card:
         plex.refresh(card)  # the old folder too: the new files may live in another one
-        (_film_done if job.get("app") == "radarr" else _season_done)(c, card, job)
+        done = _film_done if job.get("app") == "radarr" else _episode_done if job.get("episode") else _season_done
+        done(c, card, job)
         plex.refresh(card)
     progress.pop(card_id, None)
     db.set_replacement(card_id, "done")

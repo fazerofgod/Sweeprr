@@ -1,9 +1,10 @@
-import { Check, CheckCircle2, ChevronDown, Feather, Layers, Menu, RotateCcw, SkipForward, Trash2, X } from 'lucide-react'
+import { Check, CheckCircle2, ChevronDown, ChevronLeft, Feather, Layers, Menu, RotateCcw, SkipForward, Trash2, X } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
-import { Card, LIBRARIES, Poster, copyCount, delta, formatSize, inSaga, type CardData } from './Card'
+import { Card, LIBRARIES, Poster, copyCount, delta, formatSize, searchTitle, shortTitle, type CardData } from './Card'
 import { Dedupe } from './Dedupe'
 import { estimate, resolve, type Reduction } from './estimate'
+import { folderCount, inPile, insertByIndex } from './folder'
 import { List } from './List'
 import { Lighter, type LighterResults, type Release } from './Lighter'
 import { Modal } from './Modal'
@@ -16,7 +17,12 @@ import { isStandalone, useSettings } from './prefs'
 import { preview, useSwipe, type Action } from './useSwipe'
 
 type Stats = { counts: Record<string, number>; sagas?: number; duplicates?: number; disk: { total: number; used: number } | null; encoder?: string }
-const inLibrary = (c: CardData, lib: string) => lib === 'all' || (lib === 'sagas' ? inSaga(c) : lib === 'duplicates' ? copyCount(c) > 0 : c.library === lib)
+// A season opened like a sub-folder: its episodes take the place of the pile, kept aside until we leave.
+type Folder = {
+  season: CardData
+  total: number // episodes, sorted ones included
+  saved: { cards: CardData[]; done: boolean; focusId: string | null; want: number; query: string }
+}
 type Toast = { msg: string; tone: 'neutral' | 'amber' }
 
 type Exit = Action | 'skip'
@@ -75,6 +81,12 @@ export default function App() {
   // First run (no Plex account or empty library) shows the onboarding; Réglages can reopen it.
   const [setup, setSetup] = useState<Setup | null>(null)
   const [relink, setRelink] = useState(false)
+  const [folder, setFolder] = useState<Folder | null>(null)
+  const [opening, setOpening] = useState(false) // fetching a season's episodes
+  const folderReq = useRef<AbortController>(undefined)
+  // For answers that arrive later: what is on screen then, not what was when they were asked.
+  const here = useRef({ library, folder, cards, done, focusId, want, query, history, exit })
+  here.current = { library, folder, cards, done, focusId, want, query, history, exit }
 
   const showToast = useCallback((msg: string, tone: Toast['tone'] = 'neutral') => {
     setToast({ msg, tone })
@@ -125,6 +137,8 @@ export default function App() {
 
   // New library or new order: the stack is rebuilt from the server.
   const reload = useCallback(() => {
+    if (here.current.folder) setQuery('') // the folder's search stays in the folder
+    setFolder(null)
     injected.current.clear()
     setCards([])
     setDone(false)
@@ -157,11 +171,34 @@ export default function App() {
   const nextId = (card: CardData) => cards[cards.findIndex((c) => c.id === card.id) + 1]?.id ?? null
   // No VAAPI HEVC encoder on this NAS (AMD/Atom/old Intel): "Réduire" is off everywhere.
   const noEncoder = stats.encoder === 'unavailable'
+  // A card with no choice any more goes back where it belongs: the open season, the pile (set aside or not), or nowhere.
+  const putBack = useCallback((card: CardData) => {
+    const { library, folder } = here.current
+    if (inPile(card, library, folder?.season.id)) {
+      setCards((c) => (folder ? insertByIndex(c, card) : [card, ...c.filter((x) => x.id !== card.id)]))
+      setFocusId(card.id)
+    } else if (folder && inPile(card, library))
+      setFolder((f) => f && { ...f, saved: { ...f.saved, cards: [card, ...f.saved.cards.filter((x) => x.id !== card.id)] } })
+  }, [])
+  // The server takes an episode's choice out of its season: read the season's weight again for the Revue and the gauge.
+  const syncSeason = useCallback((card: CardData) => {
+    const { history } = here.current
+    const id = card.kind === 'season' ? card.id : card.meta.season_id
+    // Nothing to subtract unless both the season and one of its episodes have a choice.
+    if (!id || !history?.some((i) => i.card.id === id) || (card.kind === 'season' && !history.some((i) => i.card.meta.season_id === id))) return
+    fetch('/api/queue')
+      .then((r) => (r.ok ? r.json() : Promise.reject()))
+      .then((next: Item[]) => {
+        const season = next.find((i) => i.card.id === id)
+        if (season) setHistory((h) => h && h.map((i) => (i.card.id === id ? season : i)))
+      })
+      .catch(() => {})
+  }, [])
   const act = useCallback(
     (action: Action, reduction?: Reduction, confirmed = false, card = top, replacement?: Item['replacement']) => {
       if (!card || exit || !history) return
       // In this pile a delete means "one of the copies", never the whole film.
-      if (action === 'delete' && library === 'duplicates') return setDedupe(true)
+      if (action === 'delete' && !folder && library === 'duplicates') return setDedupe(true)
       if (action === 'delete' && settings.confirmDelete && !confirmed) return setConfirmDelete(true)
       if (action === 'compress' && noEncoder) return showToast("Ce NAS n'a pas d'encodeur vidéo : réduction impossible", 'amber')
       if (action === 'compress' && !estimate(card)?.worthIt) return showToast('Pas de gain intéressant à ré-encoder ce fichier', 'amber')
@@ -169,19 +206,39 @@ export default function App() {
       if (settings.haptics) navigator.vibrate?.(12)
       setExit(action)
       setControls(false)
+      const previous = history.find((i) => i.card.id === card.id)
+      let refused = false
+      let applied = false
       fetch(`/api/queue/${card.id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, options }) })
-        .then((r) => (r.ok ? copyCount(card) > 0 && refreshStats() : Promise.reject()))
+        .then(async (r) => {
+          if (r.ok) {
+            if (copyCount(card) > 0) refreshStats()
+            window.setTimeout(() => syncSeason(card), 300) // once the choice is in the history (240 ms below)
+            return
+          }
+          const detail = await r.json().then((e) => e.detail, () => null)
+          if (typeof detail !== 'string') throw new Error()
+          // Refused with a reason: the choice is not taken, so neither is it here.
+          refused = true
+          showToast(detail, 'amber')
+          if (!applied) return
+          setHistory((h) => [...(h ?? []).filter((i) => i.card.id !== card.id), ...(previous ? [previous] : [])])
+          putBack(card)
+        })
         .catch(() => showToast('Choix non sauvegardé (serveur injoignable)', 'amber'))
       window.setTimeout(() => {
-        // A card opened from a saga may already have a choice: the new one takes its place.
-        setHistory((h) => [...(h ?? []).filter((i) => i.card.id !== card.id), { card, action, options, replacement }])
-        setCards((c) => c.filter((x) => x.id !== card.id))
-        setFocusId(nextId(card))
+        if (!refused) {
+          applied = true
+          // A card opened from a saga may already have a choice: the new one takes its place.
+          setHistory((h) => [...(h ?? []).filter((i) => i.card.id !== card.id), { card, action, options, replacement }])
+          setCards((c) => c.filter((x) => x.id !== card.id))
+          setFocusId(nextId(card))
+        }
         setFlipped(false)
         setExit(null)
       }, 240)
     },
-    [cards, top, exit, history, library, showToast, refreshStats, noEncoder, settings.confirmDelete, settings.haptics],
+    [cards, top, exit, history, library, folder, showToast, refreshStats, putBack, syncSeason, noEncoder, settings.confirmDelete, settings.haptics],
   )
   // The chosen copies may live on several cards: the server says which ones are now in the Revue.
   const dedupeTop = (files: string[]) =>
@@ -195,11 +252,12 @@ export default function App() {
           cs
             .filter((c) => !ids.has(c.id))
             .map((c) => (c.id === top.id ? { ...c, meta: { ...c.meta, copies: left.length > 1 ? left : [] } } : c))
-            .filter((c) => library !== 'duplicates' || copyCount(c) > 0),
+            .filter((c) => here.current.folder || library !== 'duplicates' || copyCount(c) > 0),
         )
         setDedupe(false)
         setFlipped(false)
         refreshStats()
+        syncSeason(top)
         showToast(`Ajouté à la Revue : ${formatSize(items.reduce((s, i) => s + weight(i), 0))} à libérer`)
       })
       .catch((e) => showToast(typeof e === 'string' ? e : 'Choix non sauvegardé (serveur injoignable)', 'amber'))
@@ -211,7 +269,11 @@ export default function App() {
   useEffect(() => {
     // Another card is on top: an answer for the previous one is no longer wanted.
     setLighter(null)
-    return () => search.current?.abort()
+    setOpening(false)
+    return () => {
+      search.current?.abort()
+      folderReq.current?.abort()
+    }
   }, [topId])
   const findLighter = () => {
     search.current?.abort()
@@ -246,6 +308,51 @@ export default function App() {
     setFlipped(true)
     if (look) setWantSearch(card.id)
   }
+  const openEpisodes = () => {
+    const season = top
+    folderReq.current?.abort()
+    const ctl = new AbortController()
+    folderReq.current = ctl
+    setOpening(true)
+    fetch(`/api/episodes/${encodeURIComponent(season.id)}`, { signal: ctl.signal })
+      .then((r) => (r.ok ? r.json() : r.json().then((e) => Promise.reject(e.detail))))
+      .then((rows: { card: CardData; action: Action | null }[]) => {
+        const now = here.current
+        setOpening(false)
+        if (ctl.signal.aborted || now.exit) return // the season is leaving the pile
+        const decided = new Set(now.history?.map((i) => i.card.id))
+        morph(() => {
+          setFolder({ season, total: rows.length, saved: { cards: now.cards, done: now.done, focusId: now.focusId, want: now.want, query: now.query } })
+          setCards(rows.filter((r) => !r.action && !decided.has(r.card.id)).map((r) => r.card))
+          setDone(true) // the whole season is here: no paging in a folder
+          setFocusId(null)
+          setQuery('')
+          setFlipped(false)
+          setControls(false)
+          setList(true)
+        })
+      })
+      .catch((e) => {
+        if (ctl.signal.aborted) return
+        setOpening(false)
+        showToast(typeof e === 'string' ? e : 'Épisodes indisponibles (serveur injoignable)', 'amber')
+      })
+  }
+  // Back to the "season page": the pile as it was, the season on top showing its back.
+  const leaveFolder = useCallback(() => {
+    const { folder, exit } = here.current
+    if (!folder || exit) return // the leaving card would take the focus away from the season
+    const { season, saved } = folder
+    setFolder(null)
+    setCards(saved.cards.some((c) => c.id === season.id) ? saved.cards : [season, ...saved.cards])
+    setDone(saved.done)
+    setFocusId(season.id)
+    setWant(saved.want)
+    setQuery(saved.query)
+    setList(false)
+    setControls(false)
+    setFlipped(true)
+  }, [])
   const replaceTop = (r: Release) =>
     fetch('/api/sonarr/replace', {
       method: 'POST',
@@ -283,14 +390,12 @@ export default function App() {
   const forget = useCallback(
     (card: CardData) => {
       setHistory((h) => (h ?? []).filter((i) => i.card.id !== card.id))
-      if (inLibrary(card, library)) {
-        setCards((c) => [card, ...c.filter((x) => x.id !== card.id)])
-        setFocusId(card.id)
-      }
+      putBack(card)
       setFlipped(false)
       refreshStats()
+      syncSeason(card)
     },
-    [library, refreshStats],
+    [putBack, syncSeason, refreshStats],
   )
   const remove = useCallback(
     (item: Item) => {
@@ -448,6 +553,7 @@ export default function App() {
       ArrowUp: skip,
       ' ': () => setFlipped((f) => !f),
       z: undo,
+      Escape: leaveFolder,
     }
     const onKey = (e: KeyboardEvent) => {
       if (trailer || review || menu || confirmDelete || dedupe || saga || results || guide) return
@@ -464,7 +570,7 @@ export default function App() {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [act, side, undo, skip, openList, closeList, list, top, trailer, review, menu, confirmDelete, dedupe, saga, results, guide])
+  }, [act, side, undo, skip, openList, closeList, leaveFolder, list, top, trailer, review, menu, confirmDelete, dedupe, saga, results, guide])
 
   // Gauge: confirmed (quarantine) and estimated (re-encode) gains.
   const done_ = history ?? []
@@ -472,7 +578,7 @@ export default function App() {
   const compressed = done_.filter((h) => h.action === 'compress').reduce((s, h) => s + gain(h), 0)
   const pending = done_.filter((h) => h.action !== 'keep' && (!h.status || h.status === 'pending' || h.status === 'error')).length
   // The server's duplicates count already leaves out the films dealt with.
-  const decidedIn = (lib: string) => (lib === 'duplicates' ? [] : done_).filter((h) => inLibrary(h.card, lib)).length
+  const decidedIn = (lib: string) => (lib === 'duplicates' ? [] : done_).filter((h) => inPile(h.card, lib)).length
   const total = (lib: string) =>
     lib === 'all' ? Object.values(stats.counts).reduce((a, b) => a + b, 0) : lib === 'sagas' ? (stats.sagas ?? 0) : lib === 'duplicates' ? (stats.duplicates ?? 0) : (stats.counts[lib] ?? 0)
   const disk = stats.disk
@@ -494,10 +600,24 @@ export default function App() {
           </div>
         )}
         <div className="flex items-center gap-2">
-          <img src="/logo.svg" alt="" className="size-9 shrink-0" />
+          {folder ? (
+            <button
+              type="button"
+              aria-label="Retour à la saison"
+              title="Retour à la saison (Échap)"
+              onClick={leaveFolder}
+              className="size-9 shrink-0 rounded-lg bg-zinc-900 border border-zinc-800 flex items-center justify-center text-zinc-200 active:scale-95"
+            >
+              <ChevronLeft className="size-5" aria-hidden />
+            </button>
+          ) : (
+            <img src="/logo.svg" alt="" className="size-9 shrink-0" />
+          )}
           <div className="min-w-0 flex-1">
-            <h1 className="text-sm font-semibold tracking-tight text-white leading-none">Sweeprr</h1>
-            <span className="text-[10px] text-zinc-500 tabular-nums leading-none">{top ? `${decidedIn(library) + 1} / ${total(library)}` : 'Fini'}</span>
+            <h1 className={`text-sm font-semibold tracking-tight text-white ${folder ? 'leading-tight truncate' : 'leading-none'}`}>{folder ? searchTitle(folder.season) : 'Sweeprr'}</h1>
+            <span className="text-[10px] text-zinc-500 tabular-nums leading-none">
+              {folder ? `${folder.season.title.split(' — ').pop()} · ${folderCount(folder.total, cards.length)}` : top ? `${decidedIn(library) + 1} / ${total(library)}` : 'Fini'}
+            </span>
           </div>
           {settings.nav === 'dropdown' && (
             <label className="relative inline-flex items-center gap-1.5 h-9 px-2.5 rounded-lg bg-zinc-900 border border-zinc-800 text-[11px] font-semibold text-white shrink-0">
@@ -615,6 +735,7 @@ export default function App() {
       <main className="flex-1 min-h-0 w-full max-w-xl mx-auto pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] pt-1 pb-[max(0.75rem,calc(env(safe-area-inset-bottom)_-_0.75rem))] flex flex-col items-center justify-center overflow-hidden">
         {list && top && !error ? (
           <List
+            key={folder?.season.id ?? 'pile'} // a folder's list starts at the top
             cards={cards}
             current={top.id}
             query={query}
@@ -671,6 +792,9 @@ export default function App() {
                   onDedupe={() => setDedupe(true)}
                   onLighter={findLighter}
                   onSaga={() => setSaga(true)}
+                  onEpisodes={openEpisodes}
+                  loadingEpisodes={opening}
+                  sorted={history?.filter((i) => i.card.meta.season_id === top.id).length ?? 0}
                   searching={!!lighter?.busy}
                   onReduce={(r) => act('compress', r)}
                   level={settings.defaultLevel}
@@ -745,11 +869,16 @@ export default function App() {
                     <CheckCircle2 className="size-6 text-emerald-400" />
                   </div>
                   <div>
-                    <h2 className="text-base font-semibold text-white">Catégorie « {LIBRARIES[library]} » triée</h2>
+                    <h2 className="text-base font-semibold text-white">{folder ? 'Saison triée' : `Catégorie « ${LIBRARIES[library]} » triée`}</h2>
                     <p className="text-xs text-zinc-400 mt-1 max-w-60 leading-relaxed">
                       {pending > 0 ? `${pending} action(s) en attente pour un gain estimé de ${formatSize(deleted + compressed)}.` : 'Aucun élément restant.'}
                     </p>
                   </div>
+                  {folder && (
+                    <button type="button" onClick={leaveFolder} className="py-2.5 px-4 rounded-xl border border-zinc-700 bg-zinc-800 text-xs font-medium text-zinc-100 active:scale-[0.98]">
+                      Retour à la saison
+                    </button>
+                  )}
                 </>
               ) : (
                 <p className="text-zinc-500 text-sm">Chargement…</p>
@@ -832,7 +961,7 @@ export default function App() {
       )}
 
       {dedupe && top && (
-        <Modal title={`Doublons : ${top.title}`} onClose={() => setDedupe(false)}>
+        <Modal title={`Doublons : ${shortTitle(top)}`} onClose={() => setDedupe(false)}>
           <Dedupe card={top} onConfirm={dedupeTop} />
         </Modal>
       )}
@@ -844,13 +973,13 @@ export default function App() {
       )}
 
       {lighter && !lighter.busy && top && (
-        <Modal title={`Plus léger : ${top.title}`} onClose={() => setLighter(null)}>
-          <Lighter data={lighter.data} error={lighter.error} onRetry={findLighter} onReplace={replaceTop} />
+        <Modal title={`Plus léger : ${shortTitle(top)}`} onClose={() => setLighter(null)}>
+          <Lighter episode={top.kind === 'episode'} data={lighter.data} error={lighter.error} onRetry={findLighter} onReplace={replaceTop} />
         </Modal>
       )}
 
       {confirmDelete && top && (
-        <Modal title={`Supprimer « ${top.title} » ?`} onClose={() => setConfirmDelete(false)}>
+        <Modal title={`Supprimer « ${shortTitle(top)} » ?`} onClose={() => setConfirmDelete(false)}>
           <p className="text-xs text-zinc-400 leading-relaxed">
             {formatSize(top.size_bytes)} à libérer. Rien n'est effacé maintenant : la suppression se confirme dans la Revue, et le fichier reste restaurable
             depuis la quarantaine.

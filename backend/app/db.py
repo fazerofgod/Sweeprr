@@ -6,6 +6,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
+from . import quarantine
 from .models import Card
 
 SCHEMA = """
@@ -97,10 +98,22 @@ def all_cards() -> list[Card]:
 WHOLE_DELETE = "SELECT card_id FROM queue WHERE action = 'delete' AND options IS NULL"
 
 
+# Episodes are only reached through their season: never in the stacks or the counts.
+NOT_EPISODE = "json_extract(data, '$.kind') != 'episode'"
+
+
 def _cards(conn: sqlite3.Connection, rows: list[tuple[str]]) -> list[Card]:
     """Rows to cards; copies already marked for deletion no longer count as copies."""
+    return _live_copies(conn, [Card.model_validate_json(data) for (data,) in rows])
+
+
+def without_gone(cards: list[Card]) -> list[Card]:
+    with connect() as conn:
+        return _live_copies(conn, cards)
+
+
+def _live_copies(conn: sqlite3.Connection, cards: list[Card]) -> list[Card]:
     gone = {i for (i,) in conn.execute(WHOLE_DELETE)}
-    cards = [Card.model_validate_json(data) for (data,) in rows]
     for c in cards:
         if copies := c.meta.get("copies"):
             left = [v for v in copies if v["id"] not in gone]
@@ -129,7 +142,7 @@ def list_cards(
     with connect() as conn:
         rows = conn.execute(
             "SELECT c.data FROM cards c LEFT JOIN queue q ON q.card_id = c.id "
-            "WHERE (?1 IS NULL OR c.library = ?1) AND (NOT ?2 OR q.card_id IS NULL) "
+            f"WHERE {NOT_EPISODE} AND (?1 IS NULL OR c.library = ?1) AND (NOT ?2 OR q.card_id IS NULL) "
             "AND json_extract(c.data, '$.size_bytes') >= ?5 "
             f"ORDER BY q.card_id IS NOT NULL, {ORDERS[sort]}, c.id LIMIT ?3 OFFSET ?4",  # sort is validated by the route
             (library, exclude_queued, limit, offset, min_size),
@@ -168,7 +181,7 @@ def list_duplicates(sort: str = "smart", min_size: int = 0) -> list[Card]:
     with connect() as conn:
         rows = conn.execute(
             "SELECT c.data FROM cards c WHERE json_array_length(c.data, '$.meta.copies') > 1 "
-            f"AND json_extract(c.data, '$.size_bytes') >= ? ORDER BY {ORDERS[sort]}, c.id",
+            f"AND {NOT_EPISODE} AND json_extract(c.data, '$.size_bytes') >= ? ORDER BY {ORDERS[sort]}, c.id",
             (min_size,),
         ).fetchall()
         cards = _cards(conn, rows)
@@ -195,7 +208,7 @@ def get_card(card_id: str) -> Card | None:
 
 def count_by_library() -> dict[str, int]:
     with connect() as conn:
-        return dict(conn.execute("SELECT library, COUNT(*) FROM cards GROUP BY library").fetchall())
+        return dict(conn.execute(f"SELECT library, COUNT(*) FROM cards WHERE {NOT_EPISODE} GROUP BY library").fetchall())
 
 
 def set_action(card_id: str, action: str, options: dict | None = None) -> None:
@@ -236,6 +249,12 @@ def list_queue() -> list[dict]:
 def queue_item(card_id: str) -> tuple[str, str] | None:
     with connect() as conn:
         return conn.execute("SELECT action, status FROM queue WHERE card_id = ?", (card_id,)).fetchone()
+
+
+def set_options(card_id: str, options: dict) -> None:
+    """What was really taken: status and date stay."""
+    with connect() as conn:
+        conn.execute("UPDATE queue SET options = ? WHERE card_id = ?", (json.dumps(options), card_id))
 
 
 def set_status(card_id: str, status: str, error: str | None = None, after_bytes: int | None = None) -> None:
@@ -377,3 +396,93 @@ def active_replacements() -> list[tuple[str, dict, float, float]]:
 def replacing(card_id: str) -> bool:
     with connect() as conn:
         return conn.execute(f"SELECT 1 FROM replacements WHERE card_id = ? AND state NOT IN {ENDED}", (card_id,)).fetchone() is not None
+
+
+def drop_card(card_id: str) -> None:
+    with connect() as conn:
+        conn.execute("DELETE FROM cards WHERE id = ?", (card_id,))
+
+
+def episode_paths(card: Card) -> set[str]:
+    """Every path an episode's files may go by: a re-encode turns the extension into .mkv."""
+    paths = {f["path"] for f in card.meta.get("files", [])} | set((queue_options(card.id) or {}).get("files") or [])
+    paths |= {src for src, _ in pending_moves(card.id)}
+    return paths | {str(Path(p).with_suffix(".mkv")) for p in paths}
+
+
+def episodes_of(season: Card) -> list[Card]:
+    """Episode cards of a season, including those left behind in its folders by a season card that is gone."""
+    cards = all_cards()
+    ids = {c.id for c in cards}
+    folders = {os.path.dirname(f["path"]) for f in season.meta.get("files", [])}
+    return [
+        e for e in cards
+        if e.kind == "episode" and (e.meta.get("season_id") == season.id or e.meta.get("season_id") not in ids
+                                    and folders & {os.path.dirname(f["path"]) for f in e.meta.get("files", [])})
+    ]  # fmt: skip
+
+
+def claimed_paths() -> set[str]:
+    """Files of the episodes that have their own choice, moves or replacement: their season leaves them alone."""
+    with connect() as conn:
+        rows = conn.execute(
+            "SELECT data FROM cards WHERE json_extract(data, '$.kind') = 'episode' AND (id IN (SELECT card_id FROM queue) "
+            "OR id IN (SELECT card_id FROM journal WHERE restored_at IS NULL AND purged_at IS NULL) "
+            f"OR id IN (SELECT card_id FROM replacements WHERE state NOT IN {ENDED}))"
+        ).fetchall()
+    return set().union(*(episode_paths(Card.model_validate_json(d)) for (d,) in rows))
+
+
+def own_files(card: Card, claimed: set[str] | None = None) -> list[dict]:
+    """The files a card may act on: a choice made on an episode wins over the one made on its season."""
+    files = card.meta.get("files", [])
+    if card.kind != "season":
+        return files
+    claimed = claimed_paths() if claimed is None else claimed
+    return list({f["path"]: f for f in files if f["path"] not in claimed}.values())
+
+
+def acted_files(card: Card, chosen: list[str] | None = None) -> list[str]:
+    """Paths a delete or re-encode of this card may touch, among `chosen` (partial delete) or all of them."""
+    paths = chosen or [f["path"] for f in card.meta.get("files", [])]
+    if card.kind != "season":
+        return paths
+    for e in episodes_of(card):
+        item = queue_item(e.id)
+        # Its files are no longer where its choice says: they may be among the season's under another name.
+        if item and item[1] != "quarantined" and not any(Path(p).exists() for p in episode_paths(e)):
+            raise quarantine.Refused("des épisodes ont été renommés : rouvre la liste des épisodes de cette saison")
+    claimed = claimed_paths()
+    left = [p for p in dict.fromkeys(paths) if p not in claimed]
+    if paths and not left:
+        raise quarantine.Refused("chaque épisode a déjà son propre choix")
+    return left
+
+
+def keep_from_season(card_id: str) -> None:
+    """The episode's choice is over but its season is still to be deleted or shrunk: what the episode kept stays out of it."""
+    card = get_card(card_id)
+    if not card or card.kind != "episode" or queue_item(card_id):
+        return
+    paths = {f["path"] for f in card.meta.get("files", [])}
+    for s in all_cards():
+        item = queue_item(s.id) if s.kind == "season" and paths & {f["path"] for f in s.meta.get("files", [])} else None
+        if item and item[0] != "keep" and item[1] not in ("quarantined", "encoded"):
+            return set_action(card_id, "keep")
+
+
+def swap_files(gone: set[str], new: list[dict] | None = None) -> None:
+    """Episode files erased or replaced: the season cards listing them follow, without waiting for a scan."""
+    for card in all_cards():
+        files = card.meta.get("files", [])
+        left = [f for f in files if f["path"] not in gone]
+        if card.kind != "season" or len(left) == len(files):
+            continue
+        left += new or []
+        if not left and not queue_item(card.id):
+            drop_card(card.id)
+            continue
+        card.meta["files"] = left
+        card.size_bytes = sum(f["size"] for f in left)
+        card.path = os.path.commonpath([f["path"] for f in left]) if left else None
+        upsert_cards([card])

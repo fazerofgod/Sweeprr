@@ -54,7 +54,12 @@ function Row({ item, note, children }: { item: Item; note?: ReactNode; children:
         <p className="text-xs font-medium text-zinc-100 truncate">
           {item.card.title} {item.card.year && <span className="text-zinc-500">({item.card.year})</span>}
         </p>
-        {item.options?.files ? (
+        {item.options?.files && item.card.kind === 'season' && !item.replacement ? (
+          // A season partly deleted: one line per episode would drown the Revue.
+          <p className="text-[10px] text-sky-300/90">
+            {item.options.files.length} fichiers sur {item.card.meta.episode_count} épisodes
+          </p>
+        ) : item.options?.files ? (
           item.options.files.map((f) => (
             <p key={f} className="text-[10px] text-sky-300/90 break-words">
               {item.replacement ? 'Ancienne version' : 'Doublon'} : {relPath(f)}

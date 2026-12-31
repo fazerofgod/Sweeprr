@@ -8,7 +8,7 @@ Library = Literal["films", "series", "audio", "photos"]
 class Card(BaseModel):
     id: str  # "<source>:<native id>", e.g. "plex:12345"
     source: str
-    kind: Literal["movie", "show", "season", "album", "photo"]
+    kind: Literal["movie", "show", "season", "episode", "album", "photo"]
     library: Library
     title: str
     year: int | None = None

@@ -60,6 +60,15 @@ Chaque film y est un bandeau : image, titre, poids et mention **Doublon**. La li
 - **Tap** sur un bloc : il redevient l'affiche. **ⓘ** : la même chose, côté détails.
 - **Glisser un bloc** à gauche ou à droite : supprimer ou garder, comme sur l'affiche. Désactivable (menu ☰ → Tri et gestes → **Glisser dans la liste**).
 
+### Les épisodes d'une saison
+Une saison s'ouvre comme un sous-dossier : chaque épisode y est une carte, à garder, supprimer, dédoublonner, réduire ou remplacer par une version plus légère. Les épisodes ne sont lus dans Plex qu'à l'ouverture, et n'apparaissent ni dans les piles ni dans les compteurs.
+
+- **Le choix d'un épisode l'emporte sur celui de la saison.** Supprimer ou réduire la saison laisse de côté tout épisode qui a son propre choix (« Garder » compris), qui est en quarantaine ou en cours de remplacement. La Revue ne compte que les fichiers encore concernés.
+- **Deux épisodes dans un même fichier** (S01E03-E04) ne font qu'une carte : supprimer l'un supprimerait l'autre.
+- **Saison déjà traitée** (en quarantaine, en conversion, réduite ou en remplacement) : ses épisodes ne peuvent plus être choisis tant qu'elle n'est pas restaurée ou terminée. Dans l'autre sens, une saison dont un épisode est à supprimer ou à réduire ne peut pas être remplacée.
+- **Fichiers renommés** : la saison refuse d'agir tant que tu n'as pas rouvert la liste de ses épisodes, pour que les choix retrouvent leurs fichiers.
+- **Limite** : les trackers proposent peu de releases à l'épisode. S'il n'y en a pas, cherche plutôt sur la saison entière. Une release qui contient aussi l'épisode voisin n'est pas téléchargeable.
+
 **Mode gaucher** (menu ☰ → Tri et gestes) : tout est inversé, glisser à **droite** supprime et à **gauche** garde ; les boutons Supprimer et Garder changent de côté.
 
 ---
@@ -138,7 +147,7 @@ Une conversion en cours est **figée** (signal `SIGSTOP`), puis reprend exacteme
 ### L'autre solution : trouver une version plus légère
 Au dos d'une **saison** ou d'un **film**, **Trouver plus léger** demande à Sonarr (saisons) ou à Radarr (films) les releases de C411 (10 à 60 s). Il faut leur clé API dans Sweeprr, C411 comme indexeur, et pour une saison que Sonarr connaisse tous ses fichiers. Un film que Radarr ne connaît pas encore y est ajouté, **non surveillé** et sans recherche.
 
-**Toutes** les releases sont affichées, y compris les plus lourdes (« +X Go »), les SD et celles que Sonarr ou Radarr marquent « rejected ». Seules restent non téléchargeables celles qui ne peuvent pas remplacer la carte : un épisode seul face à une saison, une autre série, une autre saison ou un autre film.
+**Toutes** les releases sont affichées, y compris les plus lourdes (« +X Go »), les SD et celles que Sonarr ou Radarr marquent « rejected ». Seules restent non téléchargeables celles qui ne peuvent pas remplacer la carte : un épisode seul face à une saison (ou une saison entière face à un épisode), une autre série, une autre saison, un autre épisode ou un autre film.
 
 **Remplacer** lance le téléchargement, et la Revue montre l'avancement. L'ancienne version reste en place pendant tout ce temps.
 
@@ -197,7 +206,7 @@ Le [schéma du README](../README.md#comment-tout-communique) montre qui parle à
 ### Les données (`config/sweeprr.db`)
 | Table | Contenu |
 |---|---|
-| `cards` | une ligne par film ou saison : titre, poids, chemin, fichiers, métadonnées Plex |
+| `cards` | une ligne par film, saison ou épisode déjà ouvert : titre, poids, chemin, fichiers, métadonnées Plex |
 | `queue` | tes choix : action (`delete`, `keep`, `compress`), réglage de réduction, état, erreur, poids final |
 | `journal` | chaque fichier déplacé : origine, destination, date, date de restauration |
 | `replacements` | saisons et films en cours de remplacement par Sonarr ou Radarr : release, anciens fichiers, état, erreur |
@@ -221,6 +230,7 @@ Le [schéma du README](../README.md#comment-tout-communique) montre qui parle à
 | GET | `/api/c411/lighter?card_id=` | releases d'une saison ou d'un film |
 | POST | `/api/sonarr/replace` | lancer un remplacement (saison ou film) |
 | GET | `/api/saga/{id}` | les films de la saga d'une carte, avec leur choix |
+| GET | `/api/episodes/{id}` | les épisodes d'une saison, avec leur choix |
 | GET, POST | `/api/recycle-bin`, `/api/recycle-bin/purge` | corbeilles de Sonarr et Radarr : poids, vidage |
 | GET / PUT | `/api/settings/sync` | synchronisation Plex → Radarr et Sonarr : activation, avancement |
 | GET / PUT | `/api/settings/sonarr` | corbeille de Sonarr, ou de Radarr avec `?app=radarr` |

@@ -30,11 +30,13 @@ const Badge = ({ children }: { children: string }) => <span className="px-1.5 py
 /** Drawer: every release found on C411, heavier ones included. */
 export function Lighter({
   data,
+  episode,
   error,
   onRetry,
   onReplace,
 }: {
   data?: LighterResults
+  episode?: boolean
   error?: string
   onRetry: () => void
   onReplace: (r: Release) => Promise<void>
@@ -62,7 +64,11 @@ export function Lighter({
         Actuellement : <strong className="text-white">{formatSize(current.sizeBytes)}</strong>
         {[current.quality, current.language].filter(Boolean).map((t) => ` · ${t}`)}
       </p>
-      {!results.length && <p className="text-xs text-zinc-300">Aucune release trouvée</p>}
+      {!results.length && (
+        <p className="text-xs text-zinc-300">
+          {episode ? 'Aucune release pour cet épisode seul. Les saisons entières se cherchent depuis la page de la saison.' : 'Aucune release trouvée'}
+        </p>
+      )}
       <ul className="max-h-[55dvh] overflow-y-auto no-scrollbar flex flex-col gap-2">
         {results.map((r) => {
           const mine = sent?.guid === r.guid

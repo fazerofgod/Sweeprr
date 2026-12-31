@@ -123,7 +123,7 @@ class Reduction(BaseModel):
 class Dedupe(BaseModel):
     """A delete that only takes some of the card's files (the other copies stay)."""
 
-    files: list[str] = Field(min_length=1, max_length=50)
+    files: list[str] = Field(min_length=1, max_length=2000)  # a season minus some episodes lists all the others
 
 
 class Replacement(BaseModel):
@@ -161,7 +161,18 @@ def get_queue() -> list[QueueItem]:
 
 
 def _items(ids: set[str] | None = None) -> list[QueueItem]:
-    swaps = db.replacements()
+    swaps, claimed, queue = db.replacements(), db.claimed_paths(), db.list_queue()
+    for i in queue:  # a season only counts the files its own choice still takes
+        card = i["card"]
+        if card.kind != "season" or not claimed:
+            continue
+        files = db.own_files(card, claimed)
+        if len(files) == len(card.meta.get("files", [])) or (not files and i["status"] == "quarantined"):
+            continue  # nothing left out, or already scanned again without what was moved
+        size = sum(f["size"] for f in files)
+        if duration := card.meta.get("duration_ms"):
+            card.meta["duration_ms"] = round(duration * size / card.size_bytes) if card.size_bytes else 0
+        card.meta["files"], card.size_bytes = files, size
     return [
         QueueItem(
             **i,
@@ -169,7 +180,7 @@ def _items(ids: set[str] | None = None) -> list[QueueItem]:
             restorable=bool(db.pending_moves(i["card"].id)),
             replacement=(r := swaps.get(i["card"].id)) and {**r, "progress": replace.progress.get(i["card"].id)},
         )
-        for i in db.list_queue()
+        for i in queue
         if ids is None or i["card"].id in ids
     ]
 
@@ -186,6 +197,33 @@ def _not_replacing(card_id: str) -> None:
         raise HTTPException(409, "Remplacement en cours : attends qu'il se termine")
 
 
+def _season_busy(card: Card) -> str | None:
+    """Why an episode cannot be acted on right now: the season holding its files is being worked on."""
+    if card.kind != "episode":
+        return None
+    paths = db.episode_paths(card)
+    for s in db.all_cards():
+        if s.kind != "season" or not (s.id == card.meta.get("season_id") or paths & {f["path"] for f in s.meta.get("files", [])}):
+            continue
+        if db.replacing(s.id):
+            return "Saison en cours de remplacement : attends qu'il se termine"
+        item = db.queue_item(s.id)
+        if item and item[1] in ("quarantined", "queued", "encoding", "encoded") or db.pending_moves(s.id):
+            return "Saison déjà traitée ou en cours : restaure-la d'abord"
+    return None
+
+
+def _season_done_moving(card_id: str) -> bool:
+    card = db.get_card(card_id)
+    season = card and db.queue_item(card.meta.get("season_id") or "")
+    return bool(season and season[1] in ("quarantined", "encoded"))
+
+
+def _season_free(card_id: str) -> None:
+    if (card := db.get_card(card_id)) and (why := _season_busy(card)):
+        raise HTTPException(409, why)
+
+
 @router.put("/queue/{card_id}", status_code=204)
 def put_queue(card_id: str, body: SetAction) -> None:
     if not db.get_card(card_id):
@@ -193,6 +231,7 @@ def put_queue(card_id: str, body: SetAction) -> None:
     _not_quarantined(card_id)
     if body.action != "keep":
         _not_replacing(card_id)
+    _season_free(card_id)
     card, opts = db.get_card(card_id), body.options
     if isinstance(opts, Dedupe):
         known = {f["path"] for f in card.meta.get("files", [])}
@@ -207,6 +246,10 @@ def put_queue(card_id: str, body: SetAction) -> None:
 @router.delete("/queue/{card_id}", status_code=204)
 def delete_queue(card_id: str) -> None:
     _not_quarantined(card_id)
+    item = db.queue_item(card_id)
+    # A failed choice can always be dropped once its season has done its moves: nothing else will follow.
+    if not (item and item[1] == "error" and _season_done_moving(card_id)):
+        _season_free(card_id)
     db.remove_action(card_id)
     if not db.replacing(card_id):
         db.drop_replacement(card_id)  # finished or failed: back in the stack, ready for another try
@@ -235,6 +278,7 @@ def dedupe(card_id: str, body: Copies) -> list[QueueItem]:
     for i in ids:
         _not_quarantined(i)
         _not_replacing(i)
+        _season_free(i)
     for i in ids:
         owner = db.get_card(i)
         if not owner:
@@ -253,18 +297,26 @@ class Apply(BaseModel):
 def apply(body: Apply) -> list[QueueItem]:
     """Confirmed choices: deletes go to quarantine now (all-or-nothing per card), re-encodes join the encoder queue."""
     allowed = quarantine.roots()
-    for card_id in body.card_ids:
+    # Episodes first: confirmed together with their season, they must not find it already moved.
+    for card_id in sorted(body.card_ids, key=lambda i: not ((c := db.get_card(i)) and c.kind == "episode")):
         item, card = db.queue_item(card_id), db.get_card(card_id)
         if not item or not card or item[1] not in ("pending", "error"):
             continue  # already applied or in progress
         if item[0] != "keep" and db.replacing(card_id):
             db.set_status(card_id, "error", "remplacement en cours : attends qu'il se termine")
             continue
+        if item[0] != "keep" and (why := _season_busy(card)):
+            db.set_status(card_id, "error", why)
+            continue
         if item[0] == "compress":
             if encoder.state == "unavailable":
                 db.set_status(card_id, "error", "pas d'encodeur vidéo matériel sur ce NAS")
             elif (db.queue_options(card_id) or {}).get("video_kbps"):
-                db.set_status(card_id, "queued")
+                try:
+                    db.acted_files(card)  # tell now what the encoder would refuse later
+                    db.set_status(card_id, "queued")
+                except quarantine.Refused as e:
+                    db.set_status(card_id, "error", str(e))
             else:
                 db.set_status(card_id, "error", "pas de débit cible : 4K HDR ou gain trop faible pour l'encodeur du NAS")
             continue
@@ -272,7 +324,8 @@ def apply(body: Apply) -> list[QueueItem]:
             continue
         try:
             chosen = (db.queue_options(card_id) or {}).get("files")  # partial delete (dedupe), else every file
-            moves = quarantine.plan(chosen or [f["path"] for f in card.meta.get("files", [])], allowed)
+            files = db.acted_files(card, chosen)
+            moves = quarantine.plan(files, allowed)
             if not moves:
                 raise quarantine.Refused("aucun fichier connu pour cette carte (relancer le scan)")
             quarantine.move_all(moves)
@@ -282,6 +335,8 @@ def apply(body: Apply) -> list[QueueItem]:
             continue
         db.log_moves(card_id, moves)
         db.set_status(card_id, "quarantined")
+        if card.kind == "season" and set(files) < set(chosen or [f["path"] for f in card.meta.get("files", [])]):
+            db.set_options(card_id, {"files": files})  # the purge must forget these only
         plex.refresh(card)
     return _items(set(body.card_ids))
 
@@ -343,6 +398,17 @@ def lighter(card_id: str) -> dict:
         raise HTTPException(502, str(e)) from e
 
 
+def _episodes_engaged(season: Card) -> bool:
+    """An episode of the season to delete or shrink, already moved or being replaced."""
+    paths = {f["path"] for f in season.meta.get("files", [])}
+    for e in db.all_cards():
+        if e.kind != "episode" or not (e.meta.get("season_id") == season.id or paths & db.episode_paths(e)):
+            continue
+        if (db.queue_item(e.id) or ("keep",))[0] != "keep" or db.pending_moves(e.id) or db.replacing(e.id):
+            return True
+    return False
+
+
 class Replace(BaseModel):
     card_id: str
     guid: str
@@ -358,6 +424,9 @@ def replace_season(body: Replace) -> dict:
     _not_quarantined(card.id)
     if (item := db.queue_item(card.id)) and item[0] != "keep":
         raise HTTPException(409, "Déjà à supprimer ou à réduire : retire ce choix de la Revue d'abord")
+    _season_free(card.id)
+    if card.kind == "season" and _episodes_engaged(card):
+        raise HTTPException(409, "Des épisodes ont leur propre choix : retire-le ou termine-le d'abord")
     try:
         replace.start_replacement(card, body.indexerId, body.guid)
     except sonarr.SonarrError as e:
@@ -450,6 +519,62 @@ def saga(card_id: str) -> list[SagaItem]:
     return [SagaItem(card=c, action=(i := chosen.get(c.id, {})).get("action"), status=i.get("status")) for c in db.list_saga(name)]
 
 
+@router.get("/episodes/{card_id}")
+def episodes(card_id: str) -> list[SagaItem]:
+    """A season opened like a folder: every episode is a card of its own."""
+    season = db.get_card(card_id)
+    if not season:
+        raise HTTPException(404)
+    if season.kind != "season":
+        raise HTTPException(409, "Ce n'est pas une saison")
+    others = []
+    try:
+        with plex.client() as c:
+            fresh = plex.episodes(c, season)
+            # The other copies of the season, so that each episode knows its duplicates.
+            for i in {v["id"] for v in season.meta.get("copies") or []} - {season.id}:
+                try:
+                    if copy := db.get_card(i):
+                        others += plex.episodes(c, copy)
+                except (httpx.HTTPError, LookupError, ValueError):
+                    pass  # an unreadable copy does not block the season
+    except (httpx.HTTPError, LookupError, ValueError) as e:
+        raise HTTPException(502, "Plex injoignable") from e
+    plex.mark_duplicates(fresh + others)
+    for e in fresh + others:
+        old, item = db.get_card(e.id), db.queue_item(e.id)
+        # A choice made on one episode must not spread to the neighbour now sharing its file.
+        if old and item and item[0] != "keep" and item[1] in ("pending", "error") and plex.episode_code(old) != plex.episode_code(e):
+            if not db.pending_moves(e.id):
+                db.remove_action(e.id)
+    db.upsert_cards([e for e in fresh + others if not db.pending_moves(e.id)])
+    if fresh:
+        _reconcile(season, fresh)
+    shown = {e.id: db.get_card(e.id) for e in fresh}
+    shown |= {e.id: e for e in db.episodes_of(season) if db.pending_moves(e.id)}  # in quarantine: still restorable
+    chosen = {i["card"].id: i for i in db.list_queue()}
+    cards = db.without_gone(sorted(shown.values(), key=lambda e: (e.meta.get("index", 0), e.id)))
+    return [SagaItem(card=c, action=(i := chosen.get(c.id, {})).get("action"), status=i.get("status")) for c in cards]
+
+
+def _reconcile(season: Card, fresh: list[Card]) -> None:
+    """Plex gives a renamed episode a new id: its choice follows, or goes when its files are gone."""
+    live = {e.id for e in fresh}
+    for old in db.episodes_of(season):
+        item = db.queue_item(old.id)
+        if old.id in live or not item or item[1] not in ("pending", "error") or db.pending_moves(old.id) or db.replacing(old.id):
+            continue
+        new = next((e for e in fresh if plex.episode_code(e) == plex.episode_code(old) and not db.queue_item(e.id)), None)
+        # "delete" and "compress" only follow the very same file (same size), never a different one.
+        if new and not (db.queue_options(old.id) or {}).get("files") and (item[0] == "keep" or new.size_bytes == old.size_bytes):
+            db.move_choice(old.id, new.id)
+        elif any(r.is_dir() for r in quarantine.roots()) and not any(Path(p).exists() for p in db.episode_paths(old)):
+            db.remove_action(old.id)
+        else:
+            continue
+        db.drop_card(old.id)
+
+
 class SyncSetting(BaseModel):
     enabled: bool
 
@@ -492,9 +617,15 @@ def purge_quarantine(_body: Purge) -> dict:
         raise HTTPException(409, str(e)) from e
     deleted = {c for c, _, a in rows if a == "delete"}
     partial = {c: o["files"] for c in deleted if (o := db.queue_options(c)) and o.get("files")}
+    erased = set()  # episode files gone for good: their season must not list them any more
+    for card_id in deleted:
+        if (card := db.get_card(card_id)) and card.kind == "episode":
+            erased.update(partial.get(card_id) or [f["path"] for f in card.meta.get("files", [])])
     db.mark_purged({c for c, _, _ in rows}, deleted - partial.keys())
     for card_id, gone in partial.items():
         db.forget_files(card_id, gone)
+        db.keep_from_season(card_id)
+    db.swap_files(erased)
     if deleted:  # the copies left may no longer be duplicates
         db.upsert_cards(plex.mark_duplicates(db.all_cards()))
     return {"freed": freed, "files": len(rows)}

@@ -72,7 +72,7 @@ export function estimate(card: Estimable, r: Reduction = IDEAL): Estimate | null
   const m = card.meta
   const codec = m.codec?.toLowerCase()
   const seconds = (m.duration_ms ?? 0) / 1000
-  if (card.kind !== 'movie' && card.kind !== 'season') return null
+  if (card.kind !== 'movie' && card.kind !== 'season' && card.kind !== 'episode') return null
   if (!codec || codec === 'av1' || card.size_bytes <= 0 || seconds <= 0) return null
   // The NAS iGPU (Apollo Lake) has no 10-bit HEVC encoder: 4K HDR would lose its HDR.
   if (height(m.resolution) >= 2160) return null

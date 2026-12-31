@@ -2,6 +2,11 @@
 
 Versions au format [SemVer](https://semver.org/lang/fr/). La version courante est dans le fichier `VERSION` (affichée dans Réglages et renvoyée par `/api/health`).
 
+## [0.15.0] — 2026-12-31
+
+### Ajouté
+- **Épisodes d'une saison** : une saison s'ouvre comme un dossier, et chaque épisode se trie comme un film (garder, supprimer, dédoublonner, réduire, trouver plus léger avec Sonarr). Le choix fait sur un épisode l'emporte sur celui de la saison. Deux épisodes dans un même fichier ne font qu'une carte.
+
 ## [0.14.1] — 2026-12-31
 
 ### Corrigé

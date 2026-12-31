@@ -152,7 +152,7 @@ def process(card_id: str, stop: threading.Event | None = None) -> int:
     kbps = opts.get("video_kbps")
     if not card or not kbps:
         raise Failed("débit cible manquant")
-    files = [Path(f["path"]) for f in card.meta.get("files", [])]
+    files = [Path(p) for p in db.acted_files(card)]  # listed once: nothing joins or leaves while encoding
     if not files:
         raise Failed("aucun fichier connu pour cette carte (relancer le scan)")
     allowed, size = quarantine.roots(), 0

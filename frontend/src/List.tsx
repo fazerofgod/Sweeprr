@@ -1,6 +1,6 @@
 import { Copy as CopyIcon, Info, Search, X } from 'lucide-react'
 import { useLayoutEffect, useRef, useState } from 'react'
-import { Overlay, copyCount, formatSize, type CardData } from './Card'
+import { Overlay, copyCount, formatSize, shortTitle, type CardData } from './Card'
 import { matches } from './filter'
 import { preview, useSwipe, type Action } from './useSwipe'
 
@@ -133,11 +133,11 @@ function Row({ card, current, leaving, swipe, side, onOpen, onInfo, onAct }: { c
           loading="lazy"
           draggable={false}
           onError={(e) => (e.currentTarget.hidden = true)}
-          className="absolute inset-0 size-full object-cover object-[50%_20%]"
+          className={`absolute inset-0 size-full object-cover ${card.kind === 'episode' ? 'object-center' : 'object-[50%_20%]'}`}
         />
         <span className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/40 to-black/10" />
         <span className="absolute inset-x-0 bottom-0 p-3 pr-16 flex flex-col gap-1">
-          <span className="truncate text-sm font-semibold text-white">{card.title}</span>
+          <span className="truncate text-sm font-semibold text-white">{shortTitle(card)}</span>
           <span className="flex items-center gap-2">
             <span className="text-xs font-bold tabular-nums text-zinc-200">{formatSize(card.size_bytes)}</span>
             {copyCount(card) > 0 && (
@@ -152,7 +152,7 @@ function Row({ card, current, leaving, swipe, side, onOpen, onInfo, onAct }: { c
       <button
         type="button"
         onClick={() => onInfo(card.id)}
-        aria-label={`Détails de ${card.title}`}
+        aria-label={`Détails de ${shortTitle(card)}`}
         className="absolute right-3 top-1/2 -translate-y-1/2 size-11 rounded-full bg-black/60 border border-white/15 backdrop-blur flex items-center justify-center text-white"
       >
         <Info className="size-4" />

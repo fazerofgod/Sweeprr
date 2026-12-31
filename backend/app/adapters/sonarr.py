@@ -62,16 +62,30 @@ def call(c: httpx.Client, method: str, path: str, **kw):
 
 
 def locate(c: httpx.Client, card: Card) -> dict:
-    """The Sonarr season holding exactly this card's files: {series_id, season, files}."""
+    """The Sonarr season holding exactly this card's files: {series_id, season, files}.
+
+    For an episode: the one file of the card that Sonarr manages (other versions stay), plus its episodes and numbers.
+    """
     paths = {f["path"] for f in card.meta.get("files", [])}
-    if card.kind != "season" or not paths:
-        raise SonarrError("Seules les saisons de séries peuvent être remplacées")
+    if card.kind not in ("season", "episode") or not paths:
+        raise SonarrError("Seules les saisons et les épisodes de séries peuvent être remplacés")
     imdb, one = card.meta.get("imdb_id"), next(iter(paths))
     for s in call(c, "GET", "/series"):
         if not (imdb and s.get("imdbId") == imdb) and not one.startswith(s["path"].rstrip("/") + "/"):
             continue
         files = call(c, "GET", "/episodefile", params={"seriesId": s["id"]})
         mine = [f for f in files if f["path"] in paths]
+        if card.kind == "episode":
+            if not mine:
+                continue
+            if len(mine) > 1:
+                raise SonarrError("Sonarr gère plusieurs fichiers pour cette carte")
+            season = mine[0]["seasonNumber"]
+            held = [e for e in call(c, "GET", "/episode", params={"seriesId": s["id"], "seasonNumber": season}) if e.get("episodeFileId") == mine[0]["id"]]
+            if not held:
+                raise SonarrError("La saison a changé dans Sonarr : relance la recherche")
+            return {"series_id": s["id"], "season": season, "files": mine,
+                    "episodes": [e["id"] for e in held], "numbers": [e["episodeNumber"] for e in held]}  # fmt: skip
         if len(mine) < len(paths):
             continue
         seasons = {f["seasonNumber"] for f in mine}
@@ -79,7 +93,8 @@ def locate(c: httpx.Client, card: Card) -> dict:
             raise SonarrError("Cette carte mélange plusieurs saisons dans Sonarr")
         season = seasons.pop()
         return {"series_id": s["id"], "season": season, "files": [f for f in files if f["seasonNumber"] == season]}
-    raise SonarrError("Sonarr ne connaît pas tous les fichiers de cette saison : actualise la série dans Sonarr, puis relis la médiathèque")
+    what = "le fichier de cet épisode" if card.kind == "episode" else "tous les fichiers de cette saison"
+    raise SonarrError(f"Sonarr ne connaît pas {what} : actualise la série dans Sonarr, puis relis la médiathèque")
 
 
 LANGUAGES = (  # first match wins: a MULTI.VFF release is a MULTI
@@ -135,13 +150,21 @@ def report(app: str, card: Card, size: int, held: str | None, results: list[dict
 
 
 def lighter(c: httpx.Client, card: Card) -> tuple[dict, dict]:
-    """(where the season is in Sonarr, what the app shows): every release, with why some cannot replace the season."""
+    """(where the season or episode is in Sonarr, what the app shows): every release, with why some cannot replace it."""
     where = locate(c, card)
     size = sum(f["size"] for f in where["files"])
-    results = []
-    for r in call(c, "GET", "/release", params={"seriesId": where["series_id"], "seasonNumber": where["season"]}):
+    results, one = [], card.kind == "episode"
+    search = {"episodeId": where["episodes"][0]} if one else {"seriesId": where["series_id"], "seasonNumber": where["season"]}
+    for r in call(c, "GET", "/release", params=search):
         same = r.get("mappedSeriesId") == where["series_id"] and r.get("mappedSeasonNumber") == where["season"]
-        blocked = "Autre série ou saison" if not same else None if r.get("fullSeason") else "Épisode seul"
+        if not same:
+            blocked = "Autre série ou saison"
+        elif not one:
+            blocked = None if r.get("fullSeason") else "Épisode seul"
+        elif r.get("fullSeason"):
+            blocked = "Saison entière"
+        else:  # a release holding a neighbour too would overwrite it
+            blocked = None if set(r.get("mappedEpisodeNumbers") or []) == set(where["numbers"]) else "Autre épisode"
         results.append(result(r, size, blocked))
     conf = call(c, "GET", "/config/mediamanagement")
     return where, report("sonarr", card, size, quality(where["files"][0]), results, conf)
