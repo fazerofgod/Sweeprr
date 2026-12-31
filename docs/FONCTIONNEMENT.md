@@ -35,7 +35,7 @@ Menu ☰ → **Tri et gestes** : un autre ordre (poids, note), et **Ignorer les 
 L'onglet **Sagas** regroupe les films d'une même saga, du premier au dernier sorti, pour trier une saga d'un coup.
 
 ### La carte
-- **Face avant** : l'affiche (version d'origine, sans les bandeaux ajoutés par Kometa), le **poids**, la langue (VF, VOSTFR…) et la note.
+- **Face avant** : l'affiche (version d'origine, sans les bandeaux ajoutés par Kometa), le **poids**, la langue (VF, VOSTFR…) et la note. Une série porte aussi une étiquette : « Saison 5 · 12 épisodes ».
 - **Un tap sur l'affiche** fait apparaître les boutons ; un autre tap les cache.
 - **Le dos** (bouton ⓘ, ou *Réduire*) : année, studio, note, poids, dernier visionnage, résolution, codec, langues et sous-titres, **chemin des fichiers** (`Films/xxx.mkv`), le bouton **Dédoublonner le fichier** quand le film existe en plusieurs exemplaires, la saga, la bande-annonce, des liens SensCritique et Letterboxd, et le panneau **Réduire la taille**.
 

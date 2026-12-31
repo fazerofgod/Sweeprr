@@ -1,7 +1,7 @@
 import { Check, CheckCircle2, ChevronDown, ChevronLeft, Feather, Layers, Menu, RotateCcw, SkipForward, Trash2, X } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
-import { Card, LIBRARIES, Poster, copyCount, delta, formatSize, searchTitle, shortTitle, type CardData } from './Card'
+import { Card, LIBRARIES, Poster, copyCount, delta, formatSize, searchTitle, seasonLabel, shortTitle, type CardData } from './Card'
 import { Dedupe } from './Dedupe'
 import { estimate, resolve, type Reduction } from './estimate'
 import { folderCount, inPile, insertByIndex } from './folder'
@@ -616,7 +616,7 @@ export default function App() {
           <div className="min-w-0 flex-1">
             <h1 className={`text-sm font-semibold tracking-tight text-white ${folder ? 'leading-tight truncate' : 'leading-none'}`}>{folder ? searchTitle(folder.season) : 'Sweeprr'}</h1>
             <span className="text-[10px] text-zinc-500 tabular-nums leading-none">
-              {folder ? `${folder.season.title.split(' — ').pop()} · ${folderCount(folder.total, cards.length)}` : top ? `${decidedIn(library) + 1} / ${total(library)}` : 'Fini'}
+              {folder ? `${seasonLabel(folder.season)} · ${folderCount(folder.total, cards.length)}` : top ? `${decidedIn(library) + 1} / ${total(library)}` : 'Fini'}
             </span>
           </div>
           {settings.nav === 'dropdown' && (

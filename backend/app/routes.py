@@ -164,6 +164,12 @@ def _items(ids: set[str] | None = None) -> list[QueueItem]:
     swaps, claimed, queue = db.replacements(), db.claimed_paths(), db.list_queue()
     for i in queue:  # a season only counts the files its own choice still takes
         card = i["card"]
+        if i["status"] == "quarantined" and (i["options"] or {}).get("files"):
+            # Partial delete: a scan since then no longer lists what was moved, but the Revue still weighs it.
+            files = card.meta.setdefault("files", [])
+            listed = {f["path"] for f in files}
+            files += [{"path": s, "size": os.path.getsize(d)} for s, d in db.pending_moves(card.id) if s not in listed and os.path.exists(d)]
+            continue
         if card.kind != "season" or not claimed:
             continue
         files = db.own_files(card, claimed)

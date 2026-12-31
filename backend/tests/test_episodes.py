@@ -119,6 +119,14 @@ def test_episode_choices_win_over_the_season(media, together):
     assert api.post("/api/restore/plex:100").status_code == 204 and len(media.left()) == 5
 
 
+def test_partial_delete_keeps_its_weight_after_a_scan(media):
+    opened()
+    put(102, "keep"), put(100, "delete"), apply(100)
+    db.upsert_cards([media.season(100, ["e2.mkv"])])  # scanned again: only the kept episode is left
+    [season] = [i for i in api.get("/api/queue").json() if i["card"]["id"] == "plex:100"]
+    assert sum(f["size"] for f in season["card"]["meta"]["files"] if f["path"] in season["options"]["files"]) == 300
+
+
 def test_purge_updates_the_season(media):
     opened()
     put(102, "keep"), put(103, "delete"), put(100, "delete")

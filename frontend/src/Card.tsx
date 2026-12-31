@@ -48,6 +48,15 @@ export const copyCount = (c: CardData) => c.meta.copies?.length ?? 0
 /** Episodes are read inside their season's folder: "S05E01 · Titre" is enough there. */
 export const shortTitle = (c: CardData) => (c.kind === 'episode' ? c.title.replace(/^.*— (?=S\d+E\d+)/, '') : c.title)
 
+/** "Saison 5", whatever Plex's language ("Season 5"); other names ("Specials") stay as they are. */
+export const seasonLabel = (c: CardData) => c.title.split(' — ').pop()!.replace(/^Season (?=\d+$)/, 'Saison ')
+
+/** "Saison 5 · 12 épisodes", for the tag on season cards. */
+export const seasonTag = (c: CardData) => {
+  const n = c.meta.episode_count
+  return seasonLabel(c) + (n ? ` · ${n} épisode${n > 1 ? 's' : ''}` : '')
+}
+
 /** What to type in a film site's search: the series for a season or an episode. */
 export const searchTitle = (c: CardData) =>
   c.kind === 'season' ? c.title.split(' — ')[0] : c.kind === 'episode' ? c.title.replace(/ — S\d+E\d+.*$/, '') : c.title
@@ -368,6 +377,11 @@ export function Card({
             className={`absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 to-transparent pointer-events-none transition-[height] duration-300 ${raised ? 'h-44' : 'h-28'}`}
           />
           <FrontTags card={card} raised={raised} />
+          {card.kind === 'season' && (
+            <span className="absolute top-2.5 left-2.5 h-9 px-3 rounded-full bg-black/70 border border-white/15 backdrop-blur flex items-center text-white text-xs font-semibold tabular-nums pointer-events-none">
+              {seasonTag(card)}
+            </span>
+          )}
           {copyCount(card) > 0 && (
             <span
               title={`${copyCount(card)} fichiers pour ce titre`}

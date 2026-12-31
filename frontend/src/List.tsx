@@ -1,6 +1,6 @@
 import { Copy as CopyIcon, Info, Search, X } from 'lucide-react'
 import { useLayoutEffect, useRef, useState } from 'react'
-import { Overlay, copyCount, formatSize, shortTitle, type CardData } from './Card'
+import { Overlay, copyCount, formatSize, seasonTag, shortTitle, type CardData } from './Card'
 import { matches } from './filter'
 import { preview, useSwipe, type Action } from './useSwipe'
 
@@ -138,8 +138,11 @@ function Row({ card, current, leaving, swipe, side, onOpen, onInfo, onAct }: { c
         <span className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/40 to-black/10" />
         <span className="absolute inset-x-0 bottom-0 p-3 pr-16 flex flex-col gap-1">
           <span className="truncate text-sm font-semibold text-white">{shortTitle(card)}</span>
-          <span className="flex items-center gap-2">
+          <span className="flex flex-wrap items-center gap-x-2 gap-y-1 whitespace-nowrap">
             <span className="text-xs font-bold tabular-nums text-zinc-200">{formatSize(card.size_bytes)}</span>
+            {card.kind === 'season' && (
+              <span className="px-1.5 py-px rounded-full bg-black/60 border border-white/15 text-[10px] font-semibold tabular-nums text-white">{seasonTag(card)}</span>
+            )}
             {copyCount(card) > 0 && (
               <span className="px-1.5 py-px rounded-full bg-sky-600/90 flex items-center gap-1 text-[10px] font-semibold text-white">
                 <CopyIcon className="size-3" aria-hidden />

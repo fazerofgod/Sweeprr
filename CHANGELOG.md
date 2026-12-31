@@ -2,6 +2,14 @@
 
 Versions au format [SemVer](https://semver.org/lang/fr/). La version courante est dans le fichier `VERSION` (affichée dans Réglages et renvoyée par `/api/health`).
 
+## [0.15.1] — 2026-12-31
+
+### Ajouté
+- Les cartes de séries portent une étiquette avec la saison et le nombre d'épisodes, sur l'affiche et dans la liste.
+
+### Corrigé
+- Une suppression partielle (saison avec des épisodes gardés, doublon d'un film) garde son vrai poids dans la Revue après une relecture de la médiathèque.
+
 ## [0.15.0] — 2026-12-31
 
 ### Ajouté

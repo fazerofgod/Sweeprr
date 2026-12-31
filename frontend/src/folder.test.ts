@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { searchTitle, shortTitle, type CardData } from './Card'
+import { searchTitle, seasonTag, shortTitle, type CardData } from './Card'
 import { folderCount, inPile, insertByIndex } from './folder'
 
 const ep = (index: number, season = 's1'): CardData => ({
@@ -18,6 +18,13 @@ test('short title and search title', () => {
   expect(shortTitle(film)).toBe('Film — 2')
   expect(searchTitle(ep(1))).toBe('Série — Le retour')
   expect(searchTitle(film)).toBe('Film — 2')
+})
+
+test('season tag', () => {
+  const season = (title: string, episode_count?: number): CardData => ({ ...film, kind: 'season', title, meta: { episode_count } })
+  expect(seasonTag(season('Série — Le retour — Season 5', 12))).toBe('Saison 5 · 12 épisodes')
+  expect(seasonTag(season('Série — Saison 1', 1))).toBe('Saison 1 · 1 épisode')
+  expect(seasonTag(season('Série — Specials'))).toBe('Specials')
 })
 
 test('an episode returns to its original place', () => {
