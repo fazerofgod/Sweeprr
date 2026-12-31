@@ -19,6 +19,7 @@ class Fake:
     def __init__(self):
         self.movies, self.series = [{"id": 1, "imdbId": "tt1"}], [{"id": 1, "imdbId": "tt8", "path": "/x"}]
         self.posts, self.refuse, self.down, self.on_post = [], set(), set(), lambda: None
+        self.slow, self.clash, self.roots = set(), set(), []
 
     def __call__(self, req: httpx.Request) -> httpx.Response:
         app_ = "radarr" if req.url.port == 7878 else "sonarr"
@@ -27,16 +28,26 @@ class Fake:
             raise httpx.ConnectError("x")
         if req.method == "POST":
             body = json.loads(req.content)
+            if path == "/rootfolder":
+                if body["path"] in self.refuse:
+                    return httpx.Response(400, json=[{"errorMessage": "Folder is not writable"}])
+                self.roots.append(body)
+                return httpx.Response(201, json=body)
             self.on_post()
+            if body["imdbId"] in self.clash:
+                self.clash.remove(body["imdbId"])
+                return httpx.Response(500, json={"message": "constraint failed\nUNIQUE constraint failed: MovieMetadata.TmdbId"})
             if body["imdbId"] in self.refuse:
                 return httpx.Response(400, json=[{"errorMessage": "path already used"}])
             self.posts.append((app_, body))
             return httpx.Response(201, json=body)
         imdb = req.url.params.get("imdbId") or req.url.params.get("term", "").removeprefix("imdb:")
+        if imdb in self.slow:
+            raise httpx.ReadTimeout("x")
         match = {"title": "T", "year": 2000, "imdbId": imdb, "seasons": [{"seasonNumber": 1, "monitored": True}]}
         return httpx.Response(200, json={
             "/movie": self.movies, "/series": self.series, "/movie/lookup/imdb": match, "/series/lookup": [match],
-            "/rootfolder": [], "/qualityprofile": [{"id": 4}],
+            "/rootfolder": self.roots, "/qualityprofile": [{"id": 4}],
         }[path])
 
 
@@ -141,3 +152,38 @@ def test_thread_survives_and_stops(fake, monkeypatch):
     sync.wake()
     assert calls.wait(2)  # still alive after an exception
     sync.shutdown(stop)
+
+
+def test_one_slow_media_does_not_stop_the_others(fake):
+    fake.slow = {"tt2"}
+    assert run() is False
+    assert [b["imdbId"] for _, b in fake.posts] == ["tt3", "tt6"]
+    assert sync.status()["failed"] == 1 and sync.status()["error"] is None
+
+
+def test_an_app_always_too_slow_is_left_for_later(fake, monkeypatch):
+    monkeypatch.setattr(sync, "SLOW", 2)
+    fake.slow = {"tt2", "tt3"}
+    assert run() is True
+    assert [b["imdbId"] for _, b in fake.posts] == ["tt6"] and sync.status()["error"]
+
+
+def test_a_clash_inside_radarr_is_tried_again_at_the_end(fake):
+    fake.clash = {"tt2"}
+    assert run() is False
+    assert [b["imdbId"] for _, b in fake.posts] == ["tt3", "tt2", "tt6"]
+    s = sync.status()
+    assert (s["done"], s["total"], s["failed"], s["error"]) == (4, 4, 0, None)
+
+
+def test_shares_become_root_folders_once(fake):
+    run()
+    assert fake.roots == [{"path": "/volume2/Films"}]
+    run()
+    assert len(fake.roots) == 1
+
+
+def test_a_refused_root_folder_does_not_stop_the_sync(fake):
+    fake.refuse = {"/volume2/Films"}
+    assert run() is False
+    assert [b["path"] for a, b in fake.posts if a == "radarr"] == ["/volume2/Films/T (2000)"] * 2 and sync.status()["failed"] == 0

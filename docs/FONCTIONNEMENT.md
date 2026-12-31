@@ -158,6 +158,8 @@ Aucun profil de qualité n'est modifié, ni dans Sonarr ni dans Radarr.
 ### La synchronisation Plex → Radarr et Sonarr
 **Menu ☰ → Sonarr et Radarr → Synchroniser Plex et Radarr** (activée par défaut). Sweeprr ajoute à Radarr les films de Plex qu'il ne connaît pas, et à Sonarr les séries, **non surveillés** : rien n'est recherché, rien n'est téléchargé, aucun fichier n'est déplacé. Elle démarre avec Sweeprr, après chaque relecture de la médiathèque, à l'activation et à l'enregistrement d'une clé. Le menu affiche l'avancement et le temps restant. Un refus sur un média est compté et n'arrête pas les autres ; si une application ne répond pas, nouvel essai 10 minutes plus tard. Les films sans identifiant IMDb sont comptés à part. Elle ne tourne que si un volume média est visible.
 
+Les partages qui contiennent tes films (par exemple `/volume2/Films`) sont ajoutés aux dossiers racine de Radarr : sans cela, il affiche une alerte pour chaque saga.
+
 Radarr affiche « manquants » les films dont le fichier n'est pas dans un dossier à leur nom : sans effet, ils ne sont pas surveillés.
 
 ---

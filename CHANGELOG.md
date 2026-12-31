@@ -2,6 +2,14 @@
 
 Versions au format [SemVer](https://semver.org/lang/fr/). La version courante est dans le fichier `VERSION` (affichée dans Réglages et renvoyée par `/api/health`).
 
+## [0.14.1] — 2026-12-31
+
+### Corrigé
+- **Synchronisation** : un film dont la recherche dépasse le délai est compté en échec au lieu de bloquer tous les suivants.
+- **Synchronisation** : un film que Radarr enregistrait au même moment, en rafraîchissant sa saga, est réessayé à la fin au lieu d'être compté en échec.
+- **Radarr** : les partages de tes films sont déclarés comme dossiers racine, ce qui supprime l'alerte « Missing root folder for movie collection ».
+- **Quarantaine vidée** : une carte sans plus aucun fichier disparaît au lieu de rester à 0 Go.
+
 ## [0.14.0] — 2026-12-31
 
 ### Ajouté

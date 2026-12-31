@@ -292,16 +292,20 @@ def set_config(key: str, value: dict) -> None:
 
 
 def forget_files(card_id: str, files: list[str]) -> None:
-    """Some copies of a card are gone for good: the card stays, without them."""
+    """Some copies of a card are gone for good: the card stays without them, or goes with the last one."""
     card = get_card(card_id)
     if not card:
         return
     gone, meta = set(files), card.meta
     meta["files"] = [f for f in meta.get("files", []) if f["path"] not in gone]
     meta["versions"] = [v for v in meta.get("versions", []) if not gone.intersection(v["files"])]
+    remove_action(card_id)
+    if not meta["files"]:  # a scan has since given the new version its own card
+        with connect() as conn:
+            conn.execute("DELETE FROM cards WHERE id = ?", (card_id,))
+        return
     card.size_bytes = sum(f["size"] for f in meta["files"])
     upsert_cards([card])
-    remove_action(card_id)
 
 
 def purgeable() -> list[tuple[str, str, str]]:

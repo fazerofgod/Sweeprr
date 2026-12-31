@@ -15,6 +15,7 @@ from .adapters import plex, radarr, sonarr
 from .adapters.sonarr import SonarrError, call
 
 RETRY = 10 * 60  # seconds before another try when an app does not answer
+SLOW = 3  # timeouts in a row before giving up on an app: a single one is that media's problem
 log = logging.getLogger("sweeprr")
 _wake = threading.Event()
 _state: dict = {"running": False, "done": 0, "total": 0, "failed": 0, "skipped": 0, "eta_seconds": None, "error": None}
@@ -85,6 +86,8 @@ def sync(stop: threading.Event) -> bool:
         try:
             with sonarr.client(app) as c:
                 missing = _missing(c, app, wanted)
+                if app == "radarr":
+                    radarr.roots(c, [files[0] for files in wanted.values() if files])
         except SonarrError as e:
             errors.append(str(e))
             continue
@@ -95,17 +98,25 @@ def sync(stop: threading.Event) -> bool:
     for app, missing in todo:
         try:
             with sonarr.client(app) as c:
-                add = partial(radarr.add if app == "radarr" else _add_show, c)
+                add, slow = partial(radarr.add if app == "radarr" else _add_show, c), 0
+                again = set()
                 for n, (imdb, where) in enumerate(missing):
                     if stop.is_set() or not enabled():
                         _state["eta_seconds"] = None
                         return False
                     try:
                         add(imdb, where)
+                        slow = 0
                     except SonarrError as e:
-                        if isinstance(e.__cause__, httpx.HTTPError):
+                        slow = slow + 1 if isinstance(e.__cause__, httpx.TimeoutException) else 0
+                        if isinstance(e.__cause__, httpx.HTTPError) and slow in (0, SLOW):
                             left -= len(missing) - n  # this app is out of reach: the other one goes on
                             raise
+                        # Radarr was saving the same film itself, while refreshing its collection: once more, at the end.
+                        if "constraint failed" in str(e) and imdb not in again:
+                            again.add(imdb)
+                            missing.append((imdb, where))
+                            continue
                         log.warning("sync: %s %s refused: %s", app, imdb, e)
                         _state["failed"] += 1
                     except Exception:  # an unexpected answer about one media must not stop the others

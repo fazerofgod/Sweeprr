@@ -10,6 +10,24 @@ from . import sonarr
 from .sonarr import SonarrError, call
 
 
+def _share(file: str) -> str:
+    return str(PurePosixPath(*PurePosixPath(file).parts[:3]))
+
+
+def roots(c: httpx.Client, files: list[str]) -> list[str]:
+    """Radarr's root folders. The shares of these files join them: without that, it raises an alert on every film collection."""
+    known = [r["path"].rstrip("/") for r in call(c, "GET", "/rootfolder")]
+    for share in sorted({_share(f) for f in files if not any(f.startswith(r + "/") for r in known)}):
+        try:
+            call(c, "POST", "/rootfolder", json={"path": share})
+            known.append(share)
+        except SonarrError as e:
+            if isinstance(e.__cause__, httpx.HTTPError):
+                raise
+            # Refused (not writable, parent of another root...): only the alert stays.
+    return known
+
+
 def add(c: httpx.Client, imdb: str, files: list[str]) -> dict:
     """Unmonitored and never searched: Radarr must not download anything by itself."""
     match = call(c, "GET", "/movie/lookup/imdb", params={"imdbId": imdb})
@@ -18,8 +36,7 @@ def add(c: httpx.Client, imdb: str, files: list[str]) -> dict:
     if not files:
         raise SonarrError("Aucun fichier connu pour ce film : relis la médiathèque")
     # Same share as the current file, so the film stays in the same Plex library.
-    roots = [r["path"].rstrip("/") for r in call(c, "GET", "/rootfolder")]
-    root = max((r for r in roots if files[0].startswith(r + "/")), key=len, default=None) or str(PurePosixPath(*PurePosixPath(files[0]).parts[:3]))
+    root = max((r for r in roots(c, files[:1]) if files[0].startswith(r + "/")), key=len, default=None) or _share(files[0])
     folder = re.sub(r'[/\\:*?"<>|]', "", match.get("folder") or f"{match['title']} ({match.get('year')})").strip(" .") or imdb
     return call(c, "POST", "/movie", json={
         **match, "path": f"{root}/{folder}", "qualityProfileId": call(c, "GET", "/qualityprofile")[0]["id"], "monitored": False,
