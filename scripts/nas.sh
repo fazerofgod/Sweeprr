@@ -549,7 +549,7 @@ if [ "$PLEX" = absent ]; then
 fi
 if [ -n "$ARR_MISSING" ]; then
   info "Absents  $ARR_MISSING"
-  info "Facultatif : Kometa remplit la pile Sagas, les autres servent à « Chercher plus léger »."
+  info "Facultatif : Kometa remplit la pile Sagas, les autres servent à « Trouver plus léger »."
   read -r -p "  Les installer et les relier entre eux ? (O/n) : " r
   case "$r" in [nN]*) ARR_MISSING=""; ADD_APPS=0 ;; esac
   case "$ARR_MISSING" in *kometa*) ask_tmdb || { ARR_MISSING=${ARR_MISSING// kometa/}; info "Sans Kometa : la pile Sagas restera vide."; } ;; esac

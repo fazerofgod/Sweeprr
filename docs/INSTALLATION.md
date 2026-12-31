@@ -52,7 +52,7 @@ Tu lances **un seul fichier** depuis ton Mac. Il cherche ton NAS, vérifie tout,
 | **Téléphone** | iOS 16.4, ou Chrome 111 | Sur ordinateur : Safari 16.4, Chrome 111 ou Firefox 128. |
 | **Plex** | Compte gratuit | Bibliothèques Films et Séries déjà remplies. |
 | **Réduire** (facultatif) | Puce vidéo Intel qui encode en HEVC | Par ex. DS218+, DS918+, DS920+. Sinon le bouton est grisé, le reste marche. |
-| **Chercher plus léger** (facultatif) | Sonarr 4 | Avec une source de recherche et un logiciel de téléchargement. |
+| **Trouver plus léger** (facultatif) | Sonarr 4 (saisons), Radarr (films) | Avec une source de recherche et un logiciel de téléchargement. |
 | **Sagas** (facultatif) | Kometa et une clé TMDb gratuite | |
 | **Hors de chez toi** (facultatif) | Tailscale | Gratuit pour un usage personnel. |
 
@@ -118,7 +118,7 @@ Tape ta réponse puis **Entrée**. Une valeur entre crochets est proposée par d
 | `Compte DSM (administrateur)` | Ton identifiant DSM. |
 | `Mot de passe DSM` | Demandé **une seule fois**. Rien ne s'affiche quand tu tapes : c'est normal. Il n'est jamais enregistré. |
 | `Installer Plex sur ce NAS ? (O/n)` | Posée seulement si Plex n'est pas sur le NAS. **n** s'il est sur un autre appareil. |
-| `Les installer et les relier entre eux ? (O/n)` | Posée seulement si **Sonarr**, **Radarr** ou **Kometa** manque. **Entrée** pour les installer, **n** pour t'en passer : ils ne servent qu'à « Chercher plus léger » et à la pile Sagas. |
+| `Les installer et les relier entre eux ? (O/n)` | Posée seulement si **Sonarr**, **Radarr** ou **Kometa** manque. **Entrée** pour les installer, **n** pour t'en passer : ils ne servent qu'à « Trouver plus léger » et à la pile Sagas. |
 | `Colle la clé ici` | Clé **TMDb**, pour Kometa. L'installateur ouvre la page : crée un compte gratuit, demande une clé, copie la « Clé d'API » de 32 caractères. **Entrée** seule pour te passer de Kometa. |
 | `On y va ? (O/n)` | **Entrée**. Rien n'a été modifié sur le NAS avant ce moment. |
 
@@ -139,10 +139,10 @@ Il s'occupe aussi des applications dont Sweeprr se sert. Il **ajoute** ce qui ma
 | Application | À quoi elle sert | Ce qu'il fait | Ce qui te reste |
 |---|---|---|---|
 | **Plex** (indispensable) | Ta médiathèque | L'installe ou le démarre, vérifie que Sweeprr peut écrire dans tes dossiers | Te connecter et choisir tes dossiers |
-| **Sonarr** | « Chercher plus léger » | L'installe, reprend les dossiers et les séries de Plex **sans rien télécharger**, donne sa clé à Sweeprr | Créer ton compte à la première ouverture |
+| **Sonarr** | « Trouver plus léger » sur les saisons | L'installe, reprend les dossiers et les séries de Plex **sans rien télécharger**, donne sa clé à Sweeprr | Créer ton compte à la première ouverture |
 | **Prowlarr** | Les sources de recherche de Sonarr | L'installe et le relie | Ajouter tes sources, avec ton propre compte |
 | **qBittorrent** | Les téléchargements de Sonarr | L'installe et le relie, avec un mot de passe rangé dans `qbittorrent/mot-de-passe.txt` sur le NAS | Rien |
-| **Radarr** (facultatif) | Tes films ; Sweeprr ne s'en sert pas encore | L'installe et le relie | Créer ton compte à la première ouverture |
+| **Radarr** (facultatif) | « Trouver plus léger » sur les films | L'installe, le relie et donne sa clé à Sweeprr ; Sweeprr y ajoute ensuite les films de Plex, non surveillés | Créer ton compte à la première ouverture |
 | **Kometa** (facultatif) | La pile **Sagas** | L'installe, crée les collections de sagas dans Plex, puis recommence chaque nuit à 5 h. Tes affiches ne changent pas | Obtenir la clé TMDb gratuite |
 
 De nouveaux films ? Une fois Kometa passé, relis la médiathèque dans Sweeprr pour voir leurs sagas.

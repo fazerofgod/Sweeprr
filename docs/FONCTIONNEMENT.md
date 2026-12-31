@@ -46,6 +46,8 @@ L'onglet **Sagas** regroupe les films d'une même saga, du premier au dernier so
 | Glisser à gauche | Supprimer | ← | Choix « supprimer » |
 | Glisser à droite | Garder | → | Choix « garder » (la carte ne revient plus) |
 | Glisser en haut ou en bas | — | ↓ | Ouvre la vue liste (**Échap** revient à l'affiche) |
+| Au dos de la carte, glisser vers le bas | — | ↓ | Revient à la vue liste. Si le contenu a défilé, le glissement le remonte d'abord |
+| Dans le menu ☰, glisser vers la droite | — | Échap | Ferme le menu (toucher à côté aussi) |
 | — | Réduire | — | Ouvre le dos pour choisir le niveau, puis choix « réduire » |
 | — | Passer | ↑ | Rien n'est enregistré : la carte retourne au fond de la pile |
 | — | Annuler | Z | Annule le dernier choix |
@@ -133,15 +135,30 @@ Une conversion en cours est **figée** (signal `SIGSTOP`), puis reprend exacteme
 
 ---
 
-### L'autre solution : chercher une version plus légère
-Au dos d'une **saison**, **Chercher plus léger** demande à Sonarr les releases de C411 (10 à 30 s) et ne garde que les saisons complètes **strictement moins lourdes**. Il faut la clé API Sonarr dans les Réglages, C411 comme indexeur dans Sonarr, et que Sonarr connaisse tous les fichiers de la saison.
+### L'autre solution : trouver une version plus légère
+Au dos d'une **saison** ou d'un **film**, **Trouver plus léger** demande à Sonarr (saisons) ou à Radarr (films) les releases de C411 (10 à 60 s). Il faut leur clé API dans Sweeprr, C411 comme indexeur, et pour une saison que Sonarr connaisse tous ses fichiers. Un film que Radarr ne connaît pas encore y est ajouté, **non surveillé** et sans recherche.
 
-**Remplacer** lance le téléchargement ; la saison passe dans « Garder », et la Revue montre l'avancement :
-1. L'ancienne version reste en place pendant tout le téléchargement.
-2. Sonarr renomme la nouvelle, retire l'ancienne et prend sa place.
-3. Sonarr refuse souvent un fichier qu'il juge « moins bien » que l'ancien. Sweeprr force alors l'import, mais **seulement** si tous les épisodes sont là, si l'ensemble est plus léger et si c'est le seul motif de refus. Sinon rien ne bouge et la Revue dit pourquoi.
+**Toutes** les releases sont affichées, y compris les plus lourdes (« +X Go »), les SD et celles que Sonarr ou Radarr marquent « rejected ». Seules restent non téléchargeables celles qui ne peuvent pas remplacer la carte : un épisode seul face à une saison, une autre série, une autre saison ou un autre film.
 
-Ici, ce n'est **pas** la quarantaine de Sweeprr : l'ancienne version est **effacée définitivement**, sauf si **menu ☰ → Sonarr et Radarr → Garder l'ancienne version** est activé. Ce réglage est celui de Sonarr : il vaut pour tout ce que Sonarr supprime, et la place n'est libérée qu'à la fin du délai.
+**Remplacer** lance le téléchargement, et la Revue montre l'avancement. L'ancienne version reste en place pendant tout ce temps.
+
+#### Comment un choix « hors profil » passe quand même
+Aucun profil de qualité n'est modifié, ni dans Sonarr ni dans Radarr.
+1. **Le téléchargement** : Sweeprr envoie la release choisie (`POST /release`). Cette commande n'est **pas soumise au profil** : la release part même en SD ou rejetée.
+2. **L'import** : c'est là que Sonarr et Radarr bloquent un fichier qu'ils jugent « moins bien » que l'ancien. Sweeprr lance alors la commande `ManualImport`, qui passe outre.
+3. **Seuls ces motifs sont ignorés** : « Not an upgrade for existing… », « Not a Custom Format upgrade… », « Not a quality revision upgrade… ».
+4. **Restent refusés** : un fichier `Sample` ou tout autre motif, une mauvaise série, saison ou un mauvais film, des épisodes manquants, un « film » de moins de la moitié du poids annoncé (bonus), et un résultat aussi lourd que l'ancien alors que la release était annoncée plus légère. Rien ne bouge et la Revue dit pourquoi.
+
+#### Que devient l'ancienne version ?
+- **Saison, ou film que Radarr gérait déjà** : Sonarr ou Radarr la remplace. Ce n'est **pas** la quarantaine de Sweeprr : elle est **effacée définitivement**, sauf si sa corbeille est activée : **menu ☰ → Sonarr et Radarr → Garder l'ancienne version**, un réglage pour chacun. Il vaut pour tout ce que l'application supprime, et la place n'est libérée qu'à la fin du délai.
+- **Libérer la place tout de suite** : **menu ☰ → Vider la corbeille Sonarr et Radarr**. C'est définitif. Seuls les dossiers nommés `.corbeille-…` dans un volume média sont vidés, jamais pendant un remplacement.
+- **Film que Radarr ne gérait pas** (le cas habituel) : l'ancien fichier reste en place. La carte liste les deux fichiers et l'ancien passe dans « À supprimer » : il ne part en quarantaine qu'après ta confirmation dans la Revue.
+- Si Radarr gère **un autre** fichier de ce film, la recherche est refusée : il l'écraserait.
+
+### La synchronisation Plex → Radarr et Sonarr
+**Menu ☰ → Sonarr et Radarr → Synchroniser Plex et Radarr** (activée par défaut). Sweeprr ajoute à Radarr les films de Plex qu'il ne connaît pas, et à Sonarr les séries, **non surveillés** : rien n'est recherché, rien n'est téléchargé, aucun fichier n'est déplacé. Elle démarre avec Sweeprr, après chaque relecture de la médiathèque, à l'activation et à l'enregistrement d'une clé. Le menu affiche l'avancement et le temps restant. Un refus sur un média est compté et n'arrête pas les autres ; si une application ne répond pas, nouvel essai 10 minutes plus tard. Les films sans identifiant IMDb sont comptés à part. Elle ne tourne que si un volume média est visible.
+
+Radarr affiche « manquants » les films dont le fichier n'est pas dans un dossier à leur nom : sans effet, ils ne sont pas surveillés.
 
 ---
 
@@ -162,7 +179,7 @@ Ici, ce n'est **pas** la quarantaine de Sweeprr : l'ancienne version est **effac
 - Il **lit** : bibliothèques, films, saisons, fichiers, visionnages, notes, langues, collections, affiches, bandes-annonces.
 - Il **demande un rescan** d'un dossier après chaque déplacement ou ré-encodage.
 - Il ne modifie **rien d'autre** dans Plex (ni métadonnées, ni collections, ni historique).
-- Il ne télécharge rien lui-même : « Chercher plus léger » passe par Sonarr.
+- Il ne télécharge rien lui-même : « Trouver plus léger » passe par Sonarr et Radarr.
 
 ---
 
@@ -181,8 +198,8 @@ Le [schéma du README](../README.md#comment-tout-communique) montre qui parle à
 | `cards` | une ligne par film ou saison : titre, poids, chemin, fichiers, métadonnées Plex |
 | `queue` | tes choix : action (`delete`, `keep`, `compress`), réglage de réduction, état, erreur, poids final |
 | `journal` | chaque fichier déplacé : origine, destination, date, date de restauration |
-| `replacements` | saisons en cours de remplacement par Sonarr : release, anciens fichiers, état, erreur |
-| `config` | clés API Sonarr et Radarr, compte Plex lié (adresse + token), identifiant de l'installation |
+| `replacements` | saisons et films en cours de remplacement par Sonarr ou Radarr : release, anciens fichiers, état, erreur |
+| `config` | clés API Sonarr et Radarr, compte Plex lié (adresse + token), synchronisation activée ou non, identifiant de l'installation |
 
 États d'un choix : `pending` (brouillon) → `quarantined` pour une suppression ; `pending` → `queued` → `encoding` → `encoded` pour une réduction ; `error` si quelque chose a échoué (rien n'a été perdu).
 
@@ -199,9 +216,12 @@ Le [schéma du README](../README.md#comment-tout-communique) montre qui parle à
 | PUT / DELETE | `/api/queue/{id}` | enregistrer / annuler un choix |
 | POST | `/api/apply` | confirmer des choix (Revue) |
 | POST | `/api/restore/{id}` | restaurer depuis la quarantaine |
-| GET | `/api/c411/lighter?card_id=` | releases plus légères d'une saison |
-| POST | `/api/sonarr/replace` | lancer un remplacement |
-| GET / PUT | `/api/settings/sonarr` | corbeille de Sonarr |
+| GET | `/api/c411/lighter?card_id=` | releases d'une saison ou d'un film |
+| POST | `/api/sonarr/replace` | lancer un remplacement (saison ou film) |
+| GET | `/api/saga/{id}` | les films de la saga d'une carte, avec leur choix |
+| GET, POST | `/api/recycle-bin`, `/api/recycle-bin/purge` | corbeilles de Sonarr et Radarr : poids, vidage |
+| GET / PUT | `/api/settings/sync` | synchronisation Plex → Radarr et Sonarr : activation, avancement |
+| GET / PUT | `/api/settings/sonarr` | corbeille de Sonarr, ou de Radarr avec `?app=radarr` |
 | GET / PUT | `/api/settings/encoder` | pause et plages horaires des conversions |
 | GET / POST | `/api/settings/config` | clés API : lesquelles sont connues, en enregistrer une |
 | GET | `/api/quarantine` | poids et contenu de la quarantaine |
@@ -215,6 +235,7 @@ Le [schéma du README](../README.md#comment-tout-communique) montre qui parle à
 |---|---|
 | `PLEX_URL`, `PLEX_TOKEN` | accès à Plex |
 | `SONARR_URL`, `SONARR_API_KEY` | accès à Sonarr (la clé peut aussi être saisie dans le menu ☰ → Sonarr et Radarr) |
+| `RADARR_URL`, `RADARR_API_KEY` | accès à Radarr (même principe) |
 | `PUID`, `PGID` | compte DSM utilisé par le conteneur |
 | `SWEEPRR_VOLUMES` | volumes autorisés (déplacements, jauge) |
 | `SWEEPRR_ENCODE=1` | active l'encodeur (seulement avec `/dev/dri`) |
@@ -226,7 +247,9 @@ Le [schéma du README](../README.md#comment-tout-communique) montre qui parle à
 ```
 backend/app/
   adapters/plex.py   lecture de Plex, doublons, sagas, affiches propres, rescan
-  adapters/sonarr.py recherche de versions plus légères
+  adapters/sonarr.py Sonarr : recherche de versions plus légères
+  adapters/radarr.py Radarr : la même chose pour les films
+  sync.py            synchronisation Plex → Radarr et Sonarr
   replace.py         suivi des remplacements
   routes.py          l'API
   db.py              la base SQLite
@@ -240,6 +263,8 @@ frontend/src/
   Card.tsx           la carte (avant / dos)
   List.tsx           la vue liste
   Lighter.tsx        les releases plus légères
+  Saga.tsx           les films d'une saga
+  filter.ts          la recherche dans la liste
   Review.tsx         la Revue
   Reduce.tsx         le panneau « Réduire la taille »
   Dedupe.tsx         le choix des doublons à supprimer

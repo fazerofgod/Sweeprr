@@ -49,7 +49,7 @@ Tout est détaillé, questions et dépannage compris, dans le **[tutoriel pas à
 | **Téléphone** | iOS 16.4, ou Chrome 111 | Sur ordinateur : Safari 16.4, Chrome 111 ou Firefox 128. |
 | **Plex** | Compte gratuit | Bibliothèques Films et Séries déjà remplies. |
 | **Réduire** (facultatif) | Puce vidéo Intel qui encode en HEVC | Par ex. DS218+, DS918+, DS920+. Sinon le bouton est grisé, le reste marche. |
-| **Chercher plus léger** (facultatif) | Sonarr 4 | Avec une source de recherche et un logiciel de téléchargement. |
+| **Trouver plus léger** (facultatif) | Sonarr 4 (saisons), Radarr (films) | Avec une source de recherche et un logiciel de téléchargement. |
 | **Sagas** (facultatif) | Kometa et une clé TMDb gratuite | |
 | **Hors de chez toi** (facultatif) | Tailscale | Gratuit pour un usage personnel. |
 
@@ -73,12 +73,14 @@ flowchart TB
 
 ```mermaid
 flowchart TB
-  sweeprr["<b>Sweeprr</b>"] -->|"chercher plus léger"| sonarr["Sonarr"]
+  sweeprr["<b>Sweeprr</b>"] -->|"trouver plus léger"| sonarr["Sonarr"]
+  sweeprr -->|"trouver plus léger"| radarr["Radarr"]
   prowlarr["Prowlarr"] -->|"sources"| sonarr
-  prowlarr -->|"sources"| radarr["Radarr"]
+  prowlarr -->|"sources"| radarr
   sonarr -->|"télécharge"| qbit["qBittorrent"]
   radarr -->|"télécharge"| qbit
   sonarr -->|"remplace la saison"| medias[("Films et séries")]
+  radarr -->|"remplace le film"| medias
   tmdb["TMDb<br/>Internet"] -->|"sagas"| kometa["Kometa"]
   kometa -->|"collections « Saga »"| plex["Plex"]
   plex -->|"pile Sagas"| sweeprr
@@ -93,9 +95,9 @@ flowchart LR
   github -->|"image Docker"| nas
 ```
 
-- **Ton téléphone ne parle qu'à Sweeprr.** Sweeprr parle à Plex et à Sonarr à sa place : les clés restent sur le NAS.
+- **Ton téléphone ne parle qu'à Sweeprr.** Sweeprr parle à Plex, Sonarr et Radarr à sa place : les clés restent sur le NAS.
 - **Supprimer** déplace le fichier dans `.quarantine`, sur le même disque. **Réduire** passe par la puce vidéo, puis met l'original en quarantaine.
-- **Sans les applications facultatives**, seules « Chercher plus léger » (Sonarr) et la pile **Sagas** (Kometa) manquent. Sweeprr n'utilise pas encore Radarr.
+- **Sans les applications facultatives**, seules « Trouver plus léger » (Sonarr pour les saisons, Radarr pour les films) et la pile **Sagas** (Kometa) manquent.
 
 Le fonctionnement détaillé est dans [docs/FONCTIONNEMENT.md](docs/FONCTIONNEMENT.md).
 
@@ -114,9 +116,9 @@ SSH doit être activé dans DSM pour la mise à jour et la vérification. Nouvea
 ## Sécurité
 
 - **Pas de mot de passe dans Sweeprr** : réseau local ou Tailscale uniquement. Ne l'ouvre jamais sur Internet (ni redirection de port, ni QuickConnect).
-- Les clés de Plex et de Sonarr sont gardées sur ton NAS (`config/sweeprr.db` ou `.env`) et ne sont jamais renvoyées au navigateur. Ne partage pas ces deux fichiers.
+- Les clés de Plex, de Sonarr et de Radarr sont gardées sur ton NAS (`config/sweeprr.db` ou `.env`) et ne sont jamais renvoyées au navigateur. Ne partage pas ces deux fichiers.
 - Le mot de passe DSM n'est jamais enregistré.
-- Sweeprr n'efface un fichier que si tu vides la quarantaine et tapes **VIDER**. Exception : « Chercher plus léger » laisse Sonarr effacer l'ancienne version, sauf si tu actives sa corbeille (menu ☰ → Sonarr et Radarr).
+- Sweeprr n'efface un fichier que si tu vides la quarantaine et tapes **VIDER**. Exception : « Trouver plus léger » laisse Sonarr (ou Radarr, s'il gérait déjà le film) effacer l'ancienne version, sauf si sa corbeille est activée (Sonarr : menu ☰ → Sonarr et Radarr ; Radarr : dans ses réglages).
 
 ## Développement
 

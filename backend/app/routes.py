@@ -1,5 +1,6 @@
 import os
 import shutil
+import threading
 from pathlib import Path
 from typing import Literal
 
@@ -8,7 +9,7 @@ from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 from fastapi.responses import FileResponse
 
-from . import db, encoder, quarantine, replace, schedule
+from . import db, encoder, quarantine, replace, schedule, sync
 from .adapters import plex, sonarr
 from .models import Card, Library
 
@@ -58,6 +59,7 @@ def scan() -> dict:
     if cards:  # an empty answer is more likely a Plex problem than an empty library
         _follow_renames(cards)
         db.drop_missing({c.id for c in cards})
+    sync.wake()
     return {"scanned": len(cards)}
 
 
@@ -105,7 +107,7 @@ def thumb(card_id: str) -> FileResponse:
         except httpx.HTTPError as e:
             raise HTTPException(502, "Plex injoignable") from e
         path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_suffix(".part")
+        tmp = path.with_suffix(f".{threading.get_ident()}.part")  # two devices may ask for the same poster at once
         tmp.write_bytes(r.content)
         tmp.replace(path)
     return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "public, max-age=604800"})
@@ -125,8 +127,9 @@ class Dedupe(BaseModel):
 
 
 class Replacement(BaseModel):
-    """A season being swapped for a lighter release by Sonarr."""
+    """A season or film being swapped for another release by Sonarr or Radarr."""
 
+    app: Literal["sonarr", "radarr"] = "sonarr"
     state: Literal["queued", "downloading", "importing", "done", "error"]
     title: str
     size: int
@@ -329,7 +332,7 @@ def put_encoder_options(body: schedule.Options) -> EncoderOptions:
 
 @router.get("/c411/lighter")
 def lighter(card_id: str) -> dict:
-    """Lighter releases of a season. Sonarr does the search: C411 is one of its indexers, and it only downloads what it found."""
+    """Releases of a season or film. Sonarr or Radarr searches: C411 is one of its indexers, and it only downloads what it found."""
     card = db.get_card(card_id)
     if not card:
         raise HTTPException(404)
@@ -354,7 +357,7 @@ def replace_season(body: Replace) -> dict:
     _not_replacing(card.id)
     _not_quarantined(card.id)
     if (item := db.queue_item(card.id)) and item[0] != "keep":
-        raise HTTPException(409, "Cette saison est déjà à supprimer ou à réduire : retire-la de la Revue d'abord")
+        raise HTTPException(409, "Déjà à supprimer ou à réduire : retire ce choix de la Revue d'abord")
     try:
         replace.start_replacement(card, body.indexerId, body.guid)
     except sonarr.SonarrError as e:
@@ -363,49 +366,52 @@ def replace_season(body: Replace) -> dict:
 
 
 class SonarrOptions(BaseModel):
-    """Where Sonarr puts the files it replaces or deletes. Kept in Sonarr, not here."""
+    """Where Sonarr or Radarr puts the files it replaces or deletes. Kept in that app, not here."""
 
     recycle_bin: str = Field("", max_length=500)  # '' = deleted for good
     days: int = Field(7, ge=1, le=365)
 
 
+Arr = Literal["sonarr", "radarr"]
+
+
 @router.get("/settings/sonarr")
-def get_sonarr_options() -> dict:
+def get_sonarr_options(app: Arr = "sonarr") -> dict:
     try:
-        with sonarr.client() as c:
+        with sonarr.client(app) as c:
             conf = sonarr.call(c, "GET", "/config/mediamanagement")
             roots = [Path(r["path"]) for r in sonarr.call(c, "GET", "/rootfolder")]
     except sonarr.SonarrError as e:
         raise HTTPException(502, str(e)) from e
-    # Beside a series folder, never at the root of a volume, where DSM only allows shares.
+    # Beside a media folder, never at the root of a volume, where DSM only allows shares.
     beside = next((r.parent for r in roots if len(r.parts) > 3), None)
     return {
         "recycle_bin": conf.get("recycleBin") or "",
         "days": conf.get("recycleBinCleanupDays") or 0,
-        "suggested": str(beside / ".corbeille-sonarr") if beside else "",
+        "suggested": str(beside / f"{quarantine.BIN}{app}") if beside else "",
     }
 
 
 @router.put("/settings/sonarr")
-def put_sonarr_options(body: SonarrOptions) -> dict:
+def put_sonarr_options(body: SonarrOptions, app: Arr = "sonarr") -> dict:
     if body.recycle_bin:
         folder = Path(body.recycle_bin)
-        # Sonarr wants an existing folder. Created only inside a media volume; elsewhere Sonarr gives its own verdict.
+        # The app wants an existing folder. Created only inside a media volume; elsewhere the app gives its own verdict.
         inside = folder.is_absolute() and any(folder.resolve().is_relative_to(r.resolve()) for r in quarantine.roots())
         if inside and folder.parent.is_dir() and not folder.exists():
             try:
                 folder.mkdir()
-                folder.chmod(0o775)  # Sonarr runs as another user of the same group
+                folder.chmod(0o775)  # Sonarr and Radarr run as another user of the same group
             except OSError as e:
                 raise HTTPException(409, f"Dossier impossible à créer : {e.strerror}") from e
     try:
-        with sonarr.client() as c:
+        with sonarr.client(app) as c:
             conf = sonarr.call(c, "GET", "/config/mediamanagement")
             conf |= {"recycleBin": body.recycle_bin, "recycleBinCleanupDays": body.days}
             sonarr.call(c, "PUT", f"/config/mediamanagement/{conf['id']}", json=conf)
     except sonarr.SonarrError as e:
         raise HTTPException(502, str(e)) from e
-    return get_sonarr_options()
+    return get_sonarr_options(app)
 
 
 class ApiKey(BaseModel):
@@ -423,7 +429,42 @@ def get_config() -> dict[str, bool]:
 @router.post("/settings/config")
 def save_config(body: ApiKey) -> dict[str, bool]:
     db.set_config("api_keys", {**(db.get_config("api_keys") or {}), body.key: body.value})
+    sync.wake()
     return get_config()
+
+
+class SagaItem(BaseModel):
+    card: Card
+    action: Action | None = None
+    status: str | None = None
+
+
+@router.get("/saga/{card_id}")
+def saga(card_id: str) -> list[SagaItem]:
+    card = db.get_card(card_id)
+    if not card:
+        raise HTTPException(404)
+    if not (name := card.meta.get("saga")):
+        return []
+    chosen = {i["card"].id: i for i in db.list_queue()}
+    return [SagaItem(card=c, action=(i := chosen.get(c.id, {})).get("action"), status=i.get("status")) for c in db.list_saga(name)]
+
+
+class SyncSetting(BaseModel):
+    enabled: bool
+
+
+@router.get("/settings/sync")
+def get_sync() -> dict:
+    return sync.status()
+
+
+@router.put("/settings/sync")
+def put_sync(body: SyncSetting) -> dict:
+    db.set_config("sync", body.model_dump())
+    if body.enabled:
+        sync.wake()
+    return sync.status()
 
 
 @router.get("/quarantine")
@@ -439,7 +480,7 @@ def quarantine_usage() -> dict:
 
 
 class Purge(BaseModel):
-    confirm: Literal["VIDER"]  # typed on purpose: this is the only call that deletes files for good
+    confirm: Literal["VIDER"]  # typed on purpose: the two purges are the only calls that delete files for good
 
 
 @router.post("/quarantine/purge")
@@ -457,3 +498,33 @@ def purge_quarantine(_body: Purge) -> dict:
     if deleted:  # the copies left may no longer be duplicates
         db.upsert_cards(plex.mark_duplicates(db.all_cards()))
     return {"freed": freed, "files": len(rows)}
+
+
+def _bins() -> set[Path]:
+    """Recycle bins of Sonarr and Radarr that can be emptied from here. An app that does not answer is left out."""
+    out = set()
+    for app in ("sonarr", "radarr"):
+        try:
+            with sonarr.client(app) as c:
+                folder = sonarr.call(c, "GET", "/config/mediamanagement").get("recycleBin")
+        except sonarr.SonarrError:
+            continue
+        if folder and quarantine.is_bin(Path(folder), quarantine.roots()):
+            out.add(Path(folder))
+    return out
+
+
+@router.get("/recycle-bin")
+def recycle_bin_usage() -> dict:
+    files = [f for b in _bins() for f in quarantine.bin_files(b)]
+    return {"files": len(files), "bytes": sum(f.lstat().st_size for f in files)}
+
+
+@router.post("/recycle-bin/purge")
+def purge_recycle_bin(_body: Purge) -> dict:
+    if db.active_replacements():  # the old version must stay recoverable until the new one is in place
+        raise HTTPException(409, "Un remplacement est en cours : attends qu'il se termine")
+    try:
+        return {"freed": sum(quarantine.empty_bin(b, quarantine.roots()) for b in _bins())}
+    except (quarantine.Refused, OSError) as e:
+        raise HTTPException(409, str(e)) from e

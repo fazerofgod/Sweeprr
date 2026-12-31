@@ -1,10 +1,12 @@
 import { ArrowLeft, ChevronRight, Clock, Download, ExternalLink, Feather, Hand, Link2, Loader2, Monitor, Plus, RefreshCw, Trash2, Tv, X } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { formatSize } from './Card'
+import { formatDuration } from './duration'
 import { LEVELS } from './estimate'
 import { Modal } from './Modal'
 import { gain, type Item } from './Review'
 import type { Settings as S } from './prefs'
+import { useSwipe } from './useSwipe'
 
 type Props = {
   settings: S
@@ -39,6 +41,14 @@ export function Settings({ settings, update, items, version, standalone, canEnco
     setPage(p)
   }
   const [closing, setClosing] = useState(false) // sliding out: onClose runs at the end of the animation
+  // Swipe right: the drawer follows the finger, then leaves from where it was let go.
+  const [pulled, setPulled] = useState(0)
+  const { offset, dragging, handlers } = useSwipe((g, dx) => {
+    if (g !== 'keep') return
+    setPulled(dx)
+    setClosing(true)
+  })
+  const pull = closing ? pulled : Math.max(0, offset.x)
   const [scanning, setScanning] = useState(false)
   const encoder = useEncoder()
   useEffect(() => {
@@ -63,7 +73,12 @@ export function Settings({ settings, update, items, version, standalone, canEnco
         aria-label={TITLES[page]}
         onClick={(e) => e.stopPropagation()}
         onAnimationEnd={(e) => closing && e.target === e.currentTarget && onClose()}
-        className={`absolute inset-y-0 right-0 w-[min(24rem,92vw)] bg-zinc-950 border-l border-zinc-800 flex flex-col pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] pr-[env(safe-area-inset-right)] ${closing ? 'animate-drawer-out' : 'animate-drawer-in'}`}
+        {...handlers}
+        // A dialog opened from the menu lives in here too: its own gestures are not the drawer's.
+        onPointerDown={(e) => (e.target as Element).closest('.fixed') === e.currentTarget.parentElement && handlers.onPointerDown(e)}
+        // No transform at rest: it would trap those dialogs in the drawer.
+        style={pull ? { transform: `translateX(${pull}px)` } : undefined}
+        className={`absolute inset-y-0 right-0 w-[min(24rem,84vw)] touch-pan-y ${dragging ? 'select-none' : 'transition-transform duration-200 ease-out'} bg-zinc-950 border-l border-zinc-800 flex flex-col pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] pr-[env(safe-area-inset-right)] ${closing ? 'animate-drawer-out' : 'animate-drawer-in'}`}
       >
         <div className="flex items-center gap-1 px-3 pb-2">
           {page !== 'main' && (
@@ -82,7 +97,7 @@ export function Settings({ settings, update, items, version, standalone, canEnco
           {page === 'conversions' ? (
             <Conversions items={conversions} onCancel={onCancel} hold={encoder.options?.hold} />
           ) : (
-            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain no-scrollbar px-4 py-2 flex flex-col gap-5">
+            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y no-scrollbar px-4 py-2 flex flex-col gap-5">
               {page === 'main' && (
                 <>
                   <Section title="Réduction">
@@ -116,6 +131,7 @@ export function Settings({ settings, update, items, version, standalone, canEnco
                       }}
                     />
                     <PurgeRow />
+                    <PurgeRow bin />
                   </Section>
 
                   <Section title="Réglages">
@@ -232,7 +248,13 @@ export function Settings({ settings, update, items, version, standalone, canEnco
                 </>
               )}
 
-              {page === 'services' && <SonarrSection />}
+              {page === 'services' && (
+                <>
+                  <ArrSection app="sonarr" />
+                  <ArrSection app="radarr" />
+                  <SyncSection />
+                </>
+              )}
             </div>
           )}
         </div>
@@ -251,7 +273,7 @@ function Conversions({ items, onCancel, hold }: { items: Item[]; onCancel: (item
   ]
   if (!items.length) return <p className="px-4 py-6 text-xs text-zinc-500">Aucune conversion. Touche « Réduire » sur une carte pour en prévoir une.</p>
   return (
-    <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain no-scrollbar px-4 py-3 flex flex-col gap-4">
+    <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y no-scrollbar px-4 py-3 flex flex-col gap-4">
       {hold && <p className="text-[10.5px] text-amber-300">En pause : {hold}</p>}
       {groups
         .filter(([, list]) => list.length)
@@ -521,8 +543,10 @@ type SonarrOptions = { recycle_bin: string; days: number; suggested: string }
 const JSON_HEADERS = { 'Content-Type': 'application/json' }
 const reply = (r: Response) => (r.ok ? r.json() : r.json().then((e) => Promise.reject(e.detail)))
 
-/** Sonarr's key, and what it does with the version it replaces. The recycle bin itself is a Sonarr setting. */
-function SonarrSection() {
+/** Key of Sonarr or Radarr, and what it does with the version it replaces. The recycle bin itself is a setting of that app. */
+function ArrSection({ app }: { app: 'sonarr' | 'radarr' }) {
+  const name = app === 'sonarr' ? 'Sonarr' : 'Radarr'
+  const url = `/api/settings/sonarr?app=${app}`
   const [options, setOptions] = useState<SonarrOptions | null>(null)
   const [folder, setFolder] = useState('')
   const [error, setError] = useState<string | null>(null)
@@ -532,29 +556,28 @@ function SonarrSection() {
     setError(null)
   }
   const fail = (e: unknown) => setError(typeof e === 'string' ? e : 'Réglage impossible (serveur injoignable)')
-  const load = () => fetch('/api/settings/sonarr').then(reply).then(show).catch(fail)
+  const load = () => fetch(url).then(reply).then(show).catch(fail)
   useEffect(() => {
     load()
   }, [])
   const save = (recycle_bin: string, days: number) =>
-    fetch('/api/settings/sonarr', { method: 'PUT', headers: JSON_HEADERS, body: JSON.stringify({ recycle_bin, days: days || 7 }) })
+    fetch(url, { method: 'PUT', headers: JSON_HEADERS, body: JSON.stringify({ recycle_bin, days: days || 7 }) })
       .then(reply)
       .then(show)
       .catch(fail)
 
   const kept = options?.recycle_bin ? String(options.days) : '0'
   return (
-    <>
-      <Section title="Sonarr">
-      <ApiKeyField name="SONARR_API_KEY" label="Clé API Sonarr" onSaved={load} />
+      <Section title={name}>
+      <ApiKeyField name={app === 'sonarr' ? 'SONARR_API_KEY' : 'RADARR_API_KEY'} label={`Clé API ${name}`} onSaved={load} />
       {options && (
         <>
           <Choice
             label="Garder l'ancienne version"
             hint={
               options.recycle_bin
-                ? `Corbeille de Sonarr : ${options.recycle_bin}. Vaut pour tout ce que Sonarr supprime`
-                : 'Un fichier remplacé par Sonarr est effacé définitivement'
+                ? `Corbeille de ${name} : ${options.recycle_bin}. Vaut pour tout ce que ${name} supprime`
+                : `Un fichier remplacé par ${name} est effacé définitivement`
             }
             value={kept}
             options={[
@@ -566,7 +589,7 @@ function SonarrSection() {
             onChange={(v) => (v !== '0' && !folder.trim() ? setError('Indique d’abord un dossier pour la corbeille') : save(v === '0' ? '' : folder.trim(), Number(v)))}
           />
           <label className="flex flex-col gap-1.5 py-2">
-            <span className="text-[10.5px] text-zinc-500">Dossier de la corbeille, hors des dossiers de séries</span>
+            <span className="text-[10.5px] text-zinc-500">Dossier de la corbeille, hors des dossiers de {app === 'sonarr' ? 'séries' : 'films'}</span>
             <input
               type="text"
               value={folder}
@@ -584,10 +607,80 @@ function SonarrSection() {
         </p>
       )}
       </Section>
-      <Section title="Radarr (pas encore utilisé)">
-        <ApiKeyField name="RADARR_API_KEY" label="Clé API Radarr" />
-      </Section>
-    </>
+  )
+}
+
+type SyncStatus = {
+  enabled: boolean
+  running: boolean
+  done: number
+  total: number
+  failed: number
+  skipped: number
+  eta_seconds: number | null
+  error: string | null
+}
+
+/** Plex -> Radarr/Sonarr, run by the server: only its switch and its progress here. */
+function SyncSection() {
+  const [sync, setSync] = useState<SyncStatus | null>(null)
+  const [unreachable, setUnreachable] = useState(false)
+  // Saves go out one after the other; no poll is read while one is on its way, nor if sent before it.
+  const saving = useRef<Promise<void>>(Promise.resolve())
+  const pending = useRef(0)
+  const saves = useRef(0)
+  useEffect(() => {
+    const load = () => {
+      if (pending.current) return
+      const at = saves.current
+      fetch('/api/settings/sync')
+        .then(reply)
+        .then((s: SyncStatus) => {
+          if (at !== saves.current) return
+          setSync(s)
+          setUnreachable(false)
+        })
+        .catch(() => setUnreachable(true))
+    }
+    load()
+    const t = window.setInterval(load, 5000)
+    return () => clearInterval(t)
+  }, [])
+  const toggle = (enabled: boolean) => {
+    saves.current++
+    pending.current++
+    setSync((s) => s && { ...s, enabled })
+    saving.current = saving.current.then(() =>
+      fetch('/api/settings/sync', { method: 'PUT', headers: JSON_HEADERS, body: JSON.stringify({ enabled }) })
+        .then(reply)
+        .then((s: SyncStatus) => {
+          if (pending.current === 1) setSync(s)
+          setUnreachable(false)
+        })
+        // Not saved: drop the local copy, the next poll shows what the server really has.
+        .catch(() => (setSync(null), setUnreachable(true)))
+        .finally(() => void pending.current--),
+    )
+  }
+  const s = sync
+  return (
+    <Section title="Synchronisation">
+      {unreachable && <p role="alert" className="py-2 text-[10.5px] text-rose-300">Synchronisation indisponible (serveur injoignable).</p>}
+      {s && (
+        <>
+          <Toggle label="Synchroniser Plex et Radarr" hint="Ajoute tes films à Radarr et tes séries à Sonarr, sans rien télécharger" on={s.enabled} onChange={toggle} />
+          {(s.running || s.total > 0) && (
+            <p className="pb-2 text-[11px] text-zinc-400 tabular-nums">
+              {s.done}/{s.total} médias traités
+              {s.running && ` (temps restant${s.eta_seconds == null ? ' : calcul…' : ` ${formatDuration(s.eta_seconds)}`})`}
+              {s.failed > 0 && ` · ${s.failed} échec(s)`}
+              {s.skipped > 0 && ` · ${s.skipped} sans identifiant IMDb`}
+            </p>
+          )}
+          {s.error && <p className="pb-2 text-[11px] text-amber-300 break-words">{s.error}</p>}
+        </>
+      )}
+    </Section>
   )
 }
 
@@ -634,14 +727,17 @@ function ApiKeyField({ name, label, onSaved }: { name: string; label: string; on
 }
 
 /** The only way Sweeprr deletes files for good: typed confirmation, and the API checks it too. */
-function PurgeRow() {
+/** Empties the quarantine, or (bin) the recycle bins of Sonarr and Radarr. */
+function PurgeRow({ bin = false }: { bin?: boolean }) {
+  const url = bin ? '/api/recycle-bin' : '/api/quarantine'
+  const place = bin ? 'la corbeille' : 'la quarantaine'
   const [usage, setUsage] = useState<Usage | null>(null)
   const [open, setOpen] = useState(false)
   const [typed, setTyped] = useState('')
   const [busy, setBusy] = useState(false)
   const [result, setResult] = useState<string | null>(null)
   const load = () =>
-    fetch('/api/quarantine')
+    fetch(url)
       .then((r) => (r.ok ? r.json() : Promise.reject()))
       .then(setUsage)
       .catch(() => {})
@@ -650,7 +746,7 @@ function PurgeRow() {
   }, [])
   const purge = () => {
     setBusy(true)
-    fetch('/api/quarantine/purge', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ confirm: 'VIDER' }) })
+    fetch(`${url}/purge`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ confirm: 'VIDER' }) })
       .then(async (r) => {
         const body = await r.json()
         if (!r.ok) throw new Error(body.detail ?? `Erreur ${r.status}`)
@@ -667,15 +763,16 @@ function PurgeRow() {
     <>
       <Row
         icon={<Trash2 className="size-4 text-rose-300" />}
-        label="Vider la quarantaine"
-        hint={result ?? (empty ? 'Rien en quarantaine' : `${formatSize(usage.bytes)} · ${usage.files} fichier(s)`)}
+        label={bin ? 'Vider la corbeille Sonarr et Radarr' : 'Vider la quarantaine'}
+        hint={result ?? (empty ? (bin ? 'Aucune ancienne version' : 'Rien en quarantaine') : `${formatSize(usage.bytes)} · ${usage.files} fichier(s)`)}
         disabled={empty}
         onClick={() => setOpen(true)}
       />
       {open && usage && (
-        <Modal title="Vider la quarantaine ?" onClose={() => setOpen(false)}>
+        <Modal title={`Vider ${place} ?`} onClose={() => setOpen(false)}>
           <p className="text-xs text-zinc-300 leading-relaxed">
             <strong className="text-white">{formatSize(usage.bytes)}</strong> seront supprimés <strong className="text-rose-300">définitivement</strong> :
+            {bin && ' les anciennes versions que Sonarr et Radarr ont remplacées ou supprimées'}
             {usage.deleted > 0 && ` ${usage.deleted} élément(s) supprimé(s)`}
             {usage.deleted > 0 && usage.encoded > 0 && ' et'}
             {usage.encoded > 0 && ` les originaux de ${usage.encoded} élément(s) réduit(s), qui ne pourront plus être restaurés`}.

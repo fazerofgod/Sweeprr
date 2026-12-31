@@ -1,5 +1,5 @@
-import { Copy as CopyIcon, Info, Loader2, Play, Search } from 'lucide-react'
-import type { ReactNode } from 'react'
+import { Copy as CopyIcon, Info, Layers, Loader2, Play, Search } from 'lucide-react'
+import { useEffect, useRef, type ReactNode } from 'react'
 import type { Copy } from './Dedupe'
 import { estimateBytes, type Reduction, type Track } from './estimate'
 import { ReducePanel } from './Reduce'
@@ -50,6 +50,13 @@ export function formatSize(bytes: number) {
   return Math.abs(gb) >= 1000 ? `${(gb / 1000).toFixed(2).replace('.', ',')} To` : `${gb.toFixed(1).replace('.', ',')} Go`
 }
 
+/** Weight change of a replacement: "-4,0 Go" saved, "+1,0 Go" when the new file is heavier. */
+export const delta = (savings: number) => `${savings < 0 ? '+' : '-'}${formatSize(Math.abs(savings))}`
+
+/** The three actions on the back of a card: each brings its own accent icon. */
+export const BACK_BTN =
+  'w-full flex items-center gap-2 py-2.5 px-3 rounded-xl border border-zinc-700 bg-zinc-800 text-left text-xs font-medium text-zinc-100 transition duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none hover:bg-zinc-700 hover:border-zinc-600 active:scale-[0.98] active:bg-zinc-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-300 disabled:pointer-events-none disabled:text-zinc-400'
+
 const lastViewed = (m: CardData['meta']) =>
   m.last_viewed_at
     ? `${new Date(m.last_viewed_at * 1000).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' })} · ${m.view_count}×`
@@ -64,6 +71,7 @@ type Extra = {
   onDetails: () => void
   onDedupe: () => void
   onLighter: () => void
+  onSaga: () => void
   searching: boolean // looking for lighter releases (~30 s)
   controls: ReactNode
   raised: boolean
@@ -102,26 +110,62 @@ const FileRow = ({ path, size }: { path: string; size: string }) => (
   </div>
 )
 
-function Back({ card, onTrailer, onReduce, onDedupe, onLighter, searching, level, reduceOpen, onOpenReduce }: { card: CardData } & Pick<Extra, 'onTrailer' | 'onDedupe' | 'onLighter' | 'searching' | 'onReduce' | 'level' | 'reduceOpen' | 'onOpenReduce'>) {
+function Back({ card, onTrailer, onReduce, onDedupe, onLighter, onSaga, searching, level, reduceOpen, onOpenReduce }: { card: CardData } & Pick<Extra, 'onTrailer' | 'onDedupe' | 'onLighter' | 'onSaga' | 'searching' | 'onReduce' | 'level' | 'reduceOpen' | 'onOpenReduce'>) {
   const m = card.meta
   const q = encodeURIComponent(card.kind === 'season' ? card.title.split(' — ')[0] : card.title)
+  // Sliding down closes the card, but only from the top of the content; further down it scrolls. The browser would take
+  // that drag for a scroll and cancel the swipe: refused by hand, as Safari has no touch-action for one direction.
+  const box = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const el = box.current!
+    let from: number | null = null
+    const start = (e: TouchEvent) => {
+      from = el.scrollTop <= 0 && e.touches.length === 1 && !(e.target as Element).closest('a, input, select') ? e.touches[0].clientY : null
+    }
+    const move = (e: TouchEvent) => {
+      if (from === null) return
+      const dy = e.touches[0].clientY - from
+      if (dy < 0) from = null
+      else if (dy > 0 && e.cancelable) e.preventDefault()
+    }
+    el.addEventListener('touchstart', start, { passive: true })
+    el.addEventListener('touchmove', move, { passive: false })
+    return () => {
+      el.removeEventListener('touchstart', start)
+      el.removeEventListener('touchmove', move)
+    }
+  }, [])
   return (
-    <div className="size-full bg-zinc-900 border border-zinc-700/90 rounded-[1.25rem] p-4 flex flex-col justify-between overflow-y-auto">
+    <div
+      ref={box}
+      className="size-full bg-zinc-900 border border-zinc-700/90 rounded-[1.25rem] p-4 flex flex-col justify-between overflow-y-auto overscroll-none touch-pan-y"
+    >
       <div>
         <div className="flex items-start justify-between gap-2">
-          <div>
+          <div className="min-w-0 flex-1">
             <span className="text-[10px] uppercase tracking-wider text-zinc-400 font-semibold">
               {[LIBRARIES[card.library], card.year].filter(Boolean).join(' • ')}
             </span>
-            <h2 className="text-lg font-bold text-white leading-tight mt-0.5">{card.title}</h2>
+            <h2 className="text-lg font-bold text-white leading-tight mt-0.5 break-words">{card.title}</h2>
             {card.kind === 'season' && <p className="text-xs text-zinc-400 mt-0.5">{m.episode_count} épisodes</p>}
             {m.studio && <p className="text-[11px] text-zinc-500 mt-0.5">{m.studio}</p>}
           </div>
-          {m.imdb_rating != null && (
-            <span className="px-1.5 py-0.5 rounded-md bg-amber-500/15 border border-amber-500/30 text-amber-300 text-[10px] font-bold tabular-nums shrink-0">
-              ★ {m.imdb_rating}
-            </span>
-          )}
+          <div className="flex flex-col items-end gap-1.5 shrink-0 max-w-[45%]">
+            {m.imdb_rating != null && (
+              <span className="px-1.5 py-0.5 rounded-md bg-amber-500/15 border border-amber-500/30 text-amber-300 text-[10px] font-bold tabular-nums">
+                ★ {m.imdb_rating}
+              </span>
+            )}
+            <div className="flex flex-wrap justify-end gap-1">
+              {[m.resolution && `${m.resolution}${/^\d+$/.test(m.resolution) ? 'p' : ''}`, m.codec?.toUpperCase(), langs(m)]
+                .filter(Boolean)
+                .map((t) => (
+                  <span key={t as string} className="px-1.5 py-px rounded bg-zinc-800 text-[9.5px] text-zinc-300 text-right wrap-anywhere">
+                    {t}
+                  </span>
+                ))}
+            </div>
+          </div>
         </div>
 
         <div className="grid grid-cols-2 gap-2 mt-3">
@@ -133,37 +177,6 @@ function Back({ card, onTrailer, onReduce, onDedupe, onLighter, searching, level
             <span className="text-[10px] text-zinc-500 block">Dernier visionnage</span>
             <span className="text-[11px] font-medium text-zinc-200 leading-tight block mt-0.5">{lastViewed(m)}</span>
           </div>
-        </div>
-
-        {card.kind === 'season' && (
-          <button
-            type="button"
-            disabled={searching}
-            onClick={(e) => {
-              e.stopPropagation()
-              onLighter()
-            }}
-            className="mt-2 py-1.5 px-2.5 rounded-lg border border-zinc-700 text-[11px] font-medium text-zinc-200 flex items-center gap-1.5 disabled:text-zinc-400"
-          >
-            {searching ? <Loader2 className="size-3.5 animate-spin" /> : <Search className="size-3.5" />}
-            {searching ? 'Recherche sur C411…' : 'Chercher plus léger'}
-          </button>
-        )}
-
-        {inSaga(card) && (
-          <div className="mt-2 px-2.5 py-2 rounded-xl bg-indigo-950/40 border border-indigo-500/25 text-[11px] text-indigo-200">
-            Saga <strong className="text-white">{m.saga}</strong> · {m.saga_count} films · {formatSize(m.saga_size ?? 0)}
-          </div>
-        )}
-
-        <div className="flex flex-wrap gap-1.5 mt-3">
-          {[m.resolution && `${m.resolution}${/^\d+$/.test(m.resolution) ? 'p' : ''}`, m.codec?.toUpperCase(), langs(m)]
-            .filter(Boolean)
-            .map((t) => (
-              <span key={t as string} className="px-1.5 py-px rounded bg-zinc-800 text-[9.5px] text-zinc-300">
-                {t}
-              </span>
-            ))}
         </div>
 
         <Files card={card} />
@@ -179,7 +192,24 @@ function Back({ card, onTrailer, onReduce, onDedupe, onLighter, searching, level
           </button>
         )}
 
-        <ReducePanel card={card} onConfirm={onReduce} initial={level} open={reduceOpen} onOpen={onOpenReduce} />
+        <div className="flex flex-col gap-2 mt-3">
+          {inSaga(card) && (
+            <button type="button" onClick={onSaga} className={BACK_BTN}>
+              <Layers className="size-4 shrink-0 text-indigo-300" aria-hidden />
+              <span className="min-w-0 truncate">Saga {m.saga}</span>
+              <span className="ml-auto shrink-0 text-[11px] text-zinc-400 tabular-nums">
+                {m.saga_count} films · {formatSize(m.saga_size ?? 0)}
+              </span>
+            </button>
+          )}
+          {(card.kind === 'movie' || card.kind === 'season') && (
+            <button type="button" disabled={searching} onClick={onLighter} className={BACK_BTN}>
+              {searching ? <Loader2 className="size-4 shrink-0 animate-spin text-emerald-300" aria-hidden /> : <Search className="size-4 shrink-0 text-emerald-300" aria-hidden />}
+              {searching ? 'Recherche en cours…' : 'Trouver plus léger'}
+            </button>
+          )}
+          <ReducePanel card={card} onConfirm={onReduce} initial={level} open={reduceOpen} onOpen={onOpenReduce} />
+        </div>
       </div>
 
       <div className="space-y-2 mt-3">

@@ -14,6 +14,7 @@ export type Item = {
   progress?: number | null
   restorable?: boolean // false once the quarantine has been emptied
   replacement?: {
+    app: 'sonarr' | 'radarr'
     state: 'queued' | 'downloading' | 'importing' | 'done' | 'error'
     title: string
     size: number
@@ -24,13 +25,14 @@ export type Item = {
 }
 
 export const isReplacing = ({ replacement: r }: Item) => !!r && r.state !== 'done' && r.state !== 'error'
-const SWAP = { queued: 'En attente du téléchargement', downloading: 'Téléchargement', importing: 'Mise en place par Sonarr', done: 'Remplacé' }
+const SWAP = { queued: 'En attente du téléchargement', downloading: 'Téléchargement', importing: 'Mise en place par', done: 'Remplacé' }
 
 function SwapNote({ r }: { r: NonNullable<Item['replacement']> }) {
   if (r.state === 'error') return <p className="text-[10px] text-rose-400 break-words">{r.error}</p>
   return (
     <p className={`text-[10px] tabular-nums ${r.state === 'done' ? 'text-emerald-400/90' : 'text-amber-300'}`}>
       {SWAP[r.state]}
+      {r.state === 'importing' && (r.app === 'radarr' ? ' Radarr' : ' Sonarr')}
       {r.state === 'downloading' && r.progress != null && ` ${Math.round(r.progress * 100)} %`} · {formatSize(r.old_size)} → {formatSize(r.size)}
     </p>
   )
@@ -55,7 +57,7 @@ function Row({ item, note, children }: { item: Item; note?: ReactNode; children:
         {item.options?.files ? (
           item.options.files.map((f) => (
             <p key={f} className="text-[10px] text-sky-300/90 break-words">
-              Doublon : {relPath(f)}
+              {item.replacement ? 'Ancienne version' : 'Doublon'} : {relPath(f)}
             </p>
           ))
         ) : (

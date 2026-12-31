@@ -1,12 +1,13 @@
 import { Check, CheckCircle2, ChevronDown, Feather, Layers, Menu, RotateCcw, SkipForward, Trash2, X } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
-import { Card, LIBRARIES, Poster, copyCount, formatSize, inSaga, type CardData } from './Card'
+import { Card, LIBRARIES, Poster, copyCount, delta, formatSize, inSaga, type CardData } from './Card'
 import { Dedupe } from './Dedupe'
 import { estimate, resolve, type Reduction } from './estimate'
 import { List } from './List'
 import { Lighter, type LighterResults, type Release } from './Lighter'
 import { Modal } from './Modal'
+import { Saga } from './Saga'
 import { Review, gain, isReplacing, weight, type Item } from './Review'
 import { InstallBanner, InstallGuide, useInstall } from './Install'
 import { Settings } from './Settings'
@@ -27,7 +28,7 @@ const EXIT: Record<Exit, string> = {
 }
 const PAGE = 20
 // The list block grows into the poster (and back) where the browser can; instant change elsewhere.
-const morph = (f: () => void) => (document.startViewTransition ? document.startViewTransition(() => flushSync(f)) : f())
+const morph = (f: () => void) => (document.startViewTransition ? document.startViewTransition(() => flushSync(f)) : void f())
 
 export default function App() {
   const [stats, setStats] = useState<Stats>({ counts: {}, disk: null })
@@ -39,6 +40,12 @@ export default function App() {
   const [list, setList] = useState(false)
   // Cards the list view wants loaded: grows as it is scrolled.
   const [want, setWant] = useState(PAGE)
+  const [query, setQuery] = useState('') // search of the list view
+  // Cards put on the stack from outside the server's pages (a saga): they do not count in the offset.
+  const injected = useRef(new Set<string>())
+  const [saga, setSaga] = useState(false)
+  // A lighter search to start once this card is on top.
+  const [wantSearch, setWantSearch] = useState<string | null>(null)
   const [refetch, setRefetch] = useState(0)
   // Dry-run choices, persisted server-side in the queue table (survive reloads and devices).
   const [history, setHistory] = useState<Item[] | null>(null)
@@ -91,17 +98,22 @@ export default function App() {
       .catch((e) => setError(String(e)))
   }, [refreshStats])
 
+  // A search filters the whole pile, so every page is needed.
+  const searching = list && query.trim() !== ''
   useEffect(() => {
-    if (!history || done || cards.length >= (list ? want : 5)) return
+    if (!history || done || cards.length >= (searching ? Infinity : list ? want : 5)) return
+    const limit = searching ? 100 : PAGE
+    const offset = cards.filter((c) => !injected.current.has(c.id)).length
     let cancelled = false
     // The server already skips queued cards, so the local stack size is the offset.
-    fetch(`/api/cards?library=${library}&sort=${settings.sort}&min_size=${settings.minSize * 1e9}&limit=${PAGE}&offset=${cards.length}`)
+    fetch(`/api/cards?library=${library}&sort=${settings.sort}&min_size=${settings.minSize * 1e9}&limit=${limit}&offset=${offset}`)
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
       .then((page: CardData[]) => {
         if (cancelled) return
+        for (const p of page) injected.current.delete(p.id) // now part of the server's pages
         const fresh = page.filter((p) => !cards.some((x) => x.id === p.id) && !history.some((h) => h.card.id === p.id))
         setCards((c) => [...c, ...fresh])
-        if (page.length < PAGE) setDone(true)
+        if (page.length < limit) setDone(true)
         // Only cards whose save is still in flight came back: ask again shortly.
         else if (!fresh.length) window.setTimeout(() => setRefetch((n) => n + 1), 300)
       })
@@ -109,10 +121,11 @@ export default function App() {
     return () => {
       cancelled = true
     }
-  }, [cards, done, library, history, refetch, settings.sort, settings.minSize, list, want])
+  }, [cards, done, library, history, refetch, settings.sort, settings.minSize, list, want, searching])
 
   // New library or new order: the stack is rebuilt from the server.
   const reload = useCallback(() => {
+    injected.current.clear()
     setCards([])
     setDone(false)
     setFlipped(false)
@@ -121,6 +134,7 @@ export default function App() {
   }, [])
   const selectLibrary = (lib: string) => {
     setLibrary(lib)
+    setQuery('')
     reload()
   }
   const firstSort = useRef(true)
@@ -144,7 +158,7 @@ export default function App() {
   // No VAAPI HEVC encoder on this NAS (AMD/Atom/old Intel): "Réduire" is off everywhere.
   const noEncoder = stats.encoder === 'unavailable'
   const act = useCallback(
-    (action: Action, reduction?: Reduction, confirmed = false, card = top) => {
+    (action: Action, reduction?: Reduction, confirmed = false, card = top, replacement?: Item['replacement']) => {
       if (!card || exit || !history) return
       // In this pile a delete means "one of the copies", never the whole film.
       if (action === 'delete' && library === 'duplicates') return setDedupe(true)
@@ -159,7 +173,8 @@ export default function App() {
         .then((r) => (r.ok ? copyCount(card) > 0 && refreshStats() : Promise.reject()))
         .catch(() => showToast('Choix non sauvegardé (serveur injoignable)', 'amber'))
       window.setTimeout(() => {
-        setHistory((h) => [...(h ?? []), { card, action, options }])
+        // A card opened from a saga may already have a choice: the new one takes its place.
+        setHistory((h) => [...(h ?? []).filter((i) => i.card.id !== card.id), { card, action, options, replacement }])
         setCards((c) => c.filter((x) => x.id !== card.id))
         setFocusId(nextId(card))
         setFlipped(false)
@@ -199,6 +214,7 @@ export default function App() {
     return () => search.current?.abort()
   }, [topId])
   const findLighter = () => {
+    search.current?.abort()
     const ctl = new AbortController()
     search.current = ctl
     setLighter({ busy: true })
@@ -206,6 +222,29 @@ export default function App() {
       .then((r) => (r.ok ? r.json() : r.json().then((e) => Promise.reject(e.detail))))
       .then((data) => setLighter({ data }))
       .catch((e) => !ctl.signal.aborted && setLighter({ error: typeof e === 'string' ? e : 'Recherche impossible (serveur injoignable)' }))
+  }
+  // Declared after the reset above: on a new top card, the search starts once the old one is cleared.
+  useEffect(() => {
+    if (!wantSearch || wantSearch !== topId) return
+    setWantSearch(null)
+    findLighter()
+  }, [wantSearch, topId])
+  // A film picked in the saga list: its card, on the Films pile, showing its back.
+  const openFilm = (card: CardData, look: boolean) => {
+    setSaga(false)
+    if (library !== 'films') {
+      selectLibrary('films')
+      injected.current.add(card.id)
+      setCards([card])
+    } else if (!cards.some((c) => c.id === card.id)) {
+      injected.current.add(card.id)
+      setCards((cs) => [card, ...cs])
+    }
+    setList(false)
+    setFocusId(card.id)
+    setControls(false)
+    setFlipped(true)
+    if (look) setWantSearch(card.id)
   }
   const replaceTop = (r: Release) =>
     fetch('/api/sonarr/replace', {
@@ -215,9 +254,13 @@ export default function App() {
     })
       .then((res) => (res.ok ? undefined : res.json().then((e) => Promise.reject(e.detail))))
       .then(() => {
-        showToast(`Remplacement lancé : -${formatSize(r.savingsBytes)}. Suivi dans la Revue`)
-        // The season stays, in a lighter version: filed under "Garder", unless it was swiped away meanwhile.
-        if (topNow.current === top.id) act('keep')
+        showToast(`Remplacement lancé : ${delta(r.savingsBytes)}. Suivi dans la Revue`)
+        const data = lighter!.data!
+        // Known right away, so that the queue is followed: that is how the server's changes arrive (old file to delete).
+        const replacement: Item['replacement'] = { app: data.app, state: 'queued', title: r.title, size: r.sizeBytes, old_size: data.current.sizeBytes }
+        // The title stays, in a new version: filed under "Garder", unless it was swiped away meanwhile.
+        if (topNow.current === top.id) act('keep', undefined, false, top, replacement)
+        else setHistory((h) => (h ?? []).map((i) => (i.card.id === top.id ? { ...i, replacement } : i)))
       })
       .catch((e) => {
         showToast(typeof e === 'string' ? e : 'Remplacement non lancé (serveur injoignable)', 'amber')
@@ -308,7 +351,7 @@ export default function App() {
               const swapping = new Set((prev ?? []).filter(isReplacing).map((i) => i.card.id))
               for (const { card, replacement: r } of next)
                 if (notifyRef.current && r && swapping.has(card.id) && (r.state === 'done' || r.state === 'error'))
-                  showToast(r.state === 'done' ? `✓ ${card.title} remplacé : −${formatSize(r.old_size - r.size)}` : `${card.title} : remplacement en erreur, voir la Revue`, r.state === 'done' ? 'neutral' : 'amber')
+                  showToast(r.state === 'done' ? `✓ ${card.title} remplacé : ${delta(r.old_size - r.size)}` : `${card.title} : remplacement en erreur, voir la Revue`, r.state === 'done' ? 'neutral' : 'amber')
               if (notifyRef.current)
                 for (const i of finished) {
                   const msg = `${i.card.title} réduit : −${formatSize(gain(i))}`
@@ -363,21 +406,26 @@ export default function App() {
     [settings.lefty],
   )
   const openList = useCallback(() => {
-    if (!top || exit || flipped) return
+    if (!top || exit) return
     morph(() => {
       setList(true)
+      setFlipped(false)
       setControls(false)
     })
-  }, [top, exit, flipped])
+  }, [top, exit])
   const closeList = useCallback(
     (id: string, details = false) => {
       if (exit) return // the leaving card must stay the current one
       flushSync(() => setFocusId(id)) // named before the snapshot: the right block grows
-      morph(() => {
+      const opening = morph(() => {
         setList(false)
-        setFlipped(details)
+        setFlipped(false)
         setControls(false)
       })
+      // Details: the block grows into the poster, which turns over on the way. The front must be drawn once before that.
+      const turn = () => setFlipped(true)
+      if (details && opening) opening.ready.then(turn, turn)
+      else if (details) requestAnimationFrame(() => requestAnimationFrame(turn))
     },
     [exit],
   )
@@ -386,7 +434,11 @@ export default function App() {
     setFocusId(card.id) // the confirmation and duplicates dialogs read the current card
     act(action, undefined, false, card)
   }
-  const { offset: drag, dragging, handlers } = useSwipe((g) => (g === 'tap' ? onTap() : g === 'list' ? openList() : act(side(g))))
+  const { offset: drag, dragging, handlers } = useSwipe((g, _dx, dy) => {
+    if (g === 'tap') onTap()
+    else if (g !== 'list') act(side(g))
+    else if (!flipped || dy > 0) openList() // on the back, up belongs to its content
+  })
 
   useEffect(() => {
     const keys: Record<string, () => void> = {
@@ -398,7 +450,7 @@ export default function App() {
       z: undo,
     }
     const onKey = (e: KeyboardEvent) => {
-      if (trailer || review || menu || confirmDelete || dedupe || results || guide) return
+      if (trailer || review || menu || confirmDelete || dedupe || saga || results || guide) return
       // In the list, keys keep their native role (scrolling, Enter on a block).
       if (list && top) {
         if (e.key === 'Escape') closeList(top.id)
@@ -412,7 +464,7 @@ export default function App() {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [act, side, undo, skip, openList, closeList, list, top, trailer, review, menu, confirmDelete, dedupe, results, guide])
+  }, [act, side, undo, skip, openList, closeList, list, top, trailer, review, menu, confirmDelete, dedupe, saga, results, guide])
 
   // Gauge: confirmed (quarantine) and estimated (re-encode) gains.
   const done_ = history ?? []
@@ -565,6 +617,9 @@ export default function App() {
           <List
             cards={cards}
             current={top.id}
+            query={query}
+            onQuery={setQuery}
+            done={done}
             leaving={exit === 'delete' || exit === 'keep' ? exit : null}
             swipe={settings.listSwipe}
             side={side}
@@ -615,6 +670,7 @@ export default function App() {
                   onTrailer={() => openTrailer(top)}
                   onDedupe={() => setDedupe(true)}
                   onLighter={findLighter}
+                  onSaga={() => setSaga(true)}
                   searching={!!lighter?.busy}
                   onReduce={(r) => act('compress', r)}
                   level={settings.defaultLevel}
@@ -778,6 +834,12 @@ export default function App() {
       {dedupe && top && (
         <Modal title={`Doublons : ${top.title}`} onClose={() => setDedupe(false)}>
           <Dedupe card={top} onConfirm={dedupeTop} />
+        </Modal>
+      )}
+
+      {saga && top && (
+        <Modal title={`Saga : ${top.meta.saga}`} onClose={() => setSaga(false)}>
+          <Saga cardId={top.id} onOpen={openFilm} />
         </Modal>
       )}
 

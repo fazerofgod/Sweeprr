@@ -21,7 +21,7 @@ class Fake:
     """Sonarr, Prowlarr and qBittorrent behind one transport; only `reachable` is a host the apps can use between them."""
 
     def __init__(self):
-        self.data = {8989: {"/rootfolder": [], "/downloadclient": [], "/indexer": [], "/series": []}, 9696: {"/indexer": [], "/applications": []}}
+        self.data = {8989: {"/rootfolder": [], "/downloadclient": [], "/indexer": [], "/series": []}, 7878: {"/rootfolder": [], "/downloadclient": [], "/indexer": []}, 9696: {"/indexer": [], "/applications": []}}
         self.password, self.prefs, self.reachable, self.writes, self.broken = "temp", {}, "10.0.0.7", [], set()
 
     def __call__(self, req: httpx.Request) -> httpx.Response:
@@ -116,6 +116,15 @@ def test_fix_links_everything_once(fake, monkeypatch, capsys):
     assert "@" not in play(monkeypatch, capsys, "fix")
     assert len(fake.writes) == writes  # second run: nothing left to add
     assert "key8989" not in out and "final" not in out
+
+
+def test_radarr_key_is_saved_too(fake, monkeypatch, capsys):
+    monkeypatch.delenv("RADARR_API_KEY", raising=False)
+    monkeypatch.delenv("RADARR_URL", raising=False)
+    assert "pas la bonne clé de Radarr" in play(monkeypatch, capsys, "check", "radarr running 7878 key7878\n")
+    assert not db.get_config("api_keys")
+    play(monkeypatch, capsys, "fix", "radarr running 7878 key7878\n")
+    assert db.get_config("api_keys") == {"RADARR_API_KEY": "key7878"}
 
 
 def test_existing_settings_are_reported_not_changed(fake, monkeypatch, capsys):

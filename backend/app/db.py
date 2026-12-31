@@ -30,14 +30,14 @@ CREATE TABLE IF NOT EXISTS journal (
     restored_at REAL,
     purged_at REAL  -- quarantine emptied: the file is gone for good
 );
--- Seasons being replaced by a lighter release, downloaded and imported by Sonarr.
+-- Seasons and films being replaced by another release, downloaded and imported by Sonarr or Radarr.
 CREATE TABLE IF NOT EXISTS replacements (
     card_id TEXT PRIMARY KEY,
     job JSON NOT NULL,
     state TEXT NOT NULL DEFAULT 'queued',  -- queued -> downloading -> importing -> done | error
     error TEXT,
     created_at REAL,
-    seen_at REAL  -- last time Sonarr still knew the download
+    seen_at REAL  -- last time Sonarr/Radarr still knew the download
 );
 """
 
@@ -148,6 +148,17 @@ def list_sagas(limit: int, offset: int, min_size: int = 0) -> list[Card]:
             "AND json_extract(c.data, '$.size_bytes') >= ? "
             "ORDER BY json_extract(c.data, '$.meta.saga'), json_extract(c.data, '$.year'), c.id LIMIT ? OFFSET ?",
             (min_size, limit, offset),
+        ).fetchall()
+        return _cards(conn, rows)
+
+
+def list_saga(name: str) -> list[Card]:
+    """Every film of a saga, sorted or not."""
+    with connect() as conn:
+        rows = conn.execute(
+            "SELECT data FROM cards WHERE json_extract(data, '$.meta.saga') = ? "
+            "ORDER BY json_extract(data, '$.year'), json_extract(data, '$.title'), id",
+            (name,),
         ).fetchall()
         return _cards(conn, rows)
 
@@ -348,7 +359,9 @@ def drop_replacement(card_id: str) -> None:
 def replacements() -> dict[str, dict]:
     with connect() as conn:
         rows = conn.execute("SELECT card_id, job, state, error FROM replacements").fetchall()
-    return {i: {"state": st, "error": err, **{k: v for k, v in json.loads(j).items() if k in ("title", "size", "old_size")}} for i, j, st, err in rows}
+    keys = ("app", "title", "size", "old_size")
+    # Jobs saved before films could be replaced have no "app": they are Sonarr's.
+    return {i: {"app": "sonarr", "state": st, "error": err, **{k: v for k, v in json.loads(j).items() if k in keys}} for i, j, st, err in rows}
 
 
 def active_replacements() -> list[tuple[str, dict, float, float]]:

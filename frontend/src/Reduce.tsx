@@ -1,6 +1,6 @@
 import { Feather, Minus, Plus } from 'lucide-react'
 import { useState } from 'react'
-import { formatSize, type CardData } from './Card'
+import { BACK_BTN, formatSize, type CardData } from './Card'
 import { LEVELS, estimate, resolve, type Reduction } from './estimate'
 
 const TONE = { ok: 'text-emerald-300', warn: 'text-amber-300', bad: 'text-rose-300' }
@@ -21,26 +21,22 @@ export function ReducePanel({
 }) {
   const [level, setLevel] = useState(initial)
   const e = estimate(card, { level })
-  if (!e) return <p className="mt-3 text-[10.5px] text-zinc-500">Réduction impossible pour ce fichier (déjà en AV1 ou infos manquantes).</p>
+  if (!e) return <p className="text-[10.5px] text-zinc-500">Réduction impossible pour ce fichier (déjà en AV1 ou infos manquantes).</p>
   const l = LEVELS[level]
   const gain = e.before - e.after
   // Folded by default: the slider only shows once asked for.
   if (!open)
     return e.worthIt ? (
-      <button
-        type="button"
-        onClick={onOpen}
-        className="w-full mt-3 py-2 px-3 rounded-xl border border-amber-500/30 bg-amber-500/10 text-amber-200 text-xs font-medium flex items-center justify-center gap-2"
-      >
-        <Feather className="size-3.5" />
+      <button type="button" onClick={onOpen} className={BACK_BTN}>
+        <Feather className="size-4 shrink-0 text-amber-300" aria-hidden />
         Diminuer la taille du fichier
       </button>
     ) : (
-      <p className="mt-3 text-[10.5px] text-zinc-500">Déjà bien optimisé : un ré-encodage ne ferait presque rien gagner.</p>
+      <p className="text-[10.5px] text-zinc-500">Déjà bien optimisé : un ré-encodage ne ferait presque rien gagner.</p>
     )
 
   return (
-    <div className="mt-3 p-3 rounded-xl bg-amber-500/10 border border-amber-500/30">
+    <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30">
       <div className="flex items-baseline justify-between gap-2">
         <span className="text-[10px] uppercase tracking-wider text-amber-300/90 font-semibold">Réduire la taille</span>
         <span className="text-[11px] text-zinc-300 tabular-nums">

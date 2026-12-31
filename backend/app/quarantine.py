@@ -1,13 +1,14 @@
 """Reversible delete: move files into <volume>/<share>/.quarantine/, same filesystem, journaled by the caller.
 
 /volume2/Films/A/a.mkv -> /volume2/Films/.quarantine/A/a.mkv
-Nothing is removed by a swipe: only purge(), behind an explicit confirmation, deletes quarantined files.
+Nothing is removed by a swipe: only purge() and empty_bin(), behind an explicit confirmation, delete files.
 """
 
 import os
 from pathlib import Path
 
 QUARANTINE = ".quarantine"  # dot folder: Plex and DSM indexing skip it
+BIN = ".corbeille-"  # recycle bins of Sonarr and Radarr, as named by Sweeprr
 # A sidecar is never a video: "Film.mkv" must not drag "Film.4k.mkv" (another version) along.
 VIDEO = {".mkv", ".mp4", ".avi", ".m4v", ".mov", ".ts", ".m2ts", ".wmv", ".mpg", ".mpeg", ".iso"}
 
@@ -109,4 +110,32 @@ def purge(files: list[Path], allowed: list[Path]) -> int:
             except OSError:
                 break
             d = d.parent
+    return freed
+
+
+def is_bin(folder: Path, allowed: list[Path]) -> bool:
+    """Only a folder under the name Sweeprr gives: a library set as recycle bin by mistake must never be emptied."""
+    real = folder.resolve()
+    return real.name.startswith(BIN) and real.is_dir() and any(real.is_relative_to(r.resolve()) for r in allowed)
+
+
+def bin_files(folder: Path) -> list[Path]:
+    return [Path(d) / f for d, _, names in os.walk(folder) for f in names]  # links are listed, never followed
+
+
+def empty_bin(folder: Path, allowed: list[Path]) -> int:
+    """Delete everything in a recycle bin, not the bin itself; returns bytes freed."""
+    if not is_bin(folder, allowed):
+        raise Refused(f"pas une corbeille de Sweeprr : {folder}")
+    freed = 0
+    for f in bin_files(folder):
+        size = f.lstat().st_size
+        f.unlink()
+        freed += size
+    for d, _, _ in os.walk(folder, topdown=False):
+        if Path(d) != folder:
+            try:
+                os.rmdir(d)
+            except OSError:  # DSM may keep an index folder of its own
+                pass
     return freed

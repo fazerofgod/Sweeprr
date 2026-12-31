@@ -90,7 +90,7 @@ echo "    □ ce Mac sur le même réseau que le NAS (sinon, l'adresse IP du NAS
 echo "    □ un compte DSM administrateur et son mot de passe"
 echo "    □ SSH activé dans DSM (l'installateur t'y emmène)"
   echo "    □ un compte Plex (gratuit), et tes films et séries dans des dossiers du NAS"
-  echo "    □ pour « Chercher plus léger » : un compte chez une source de recherche, à ajouter toi-même dans Prowlarr"
+  echo "    □ pour « Trouver plus léger » : un compte chez une source de recherche, à ajouter toi-même dans Prowlarr"
 echo "    □ pour la pile Sagas : une clé TMDb gratuite (l'installateur ouvre la page)"
 echo "    □ une connexion Internet sur le NAS"
 echo "  Container Manager, Plex, Sonarr, Prowlarr, qBittorrent, Radarr et Kometa sont installés et reliés s'ils manquent."

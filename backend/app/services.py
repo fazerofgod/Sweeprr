@@ -143,6 +143,16 @@ def shows(roots: list[str]) -> dict[str, str]:
     return out
 
 
+def series_body(match: dict, folder: str, profile: int) -> dict:
+    """Body of POST /series. Unmonitored and never searched: Sonarr must not download anything by itself."""
+    seasons = [{**s, "monitored": False} for s in match.get("seasons", [])]
+    options = {"monitor": "none", "searchForMissingEpisodes": False, "searchForCutoffUnmetEpisodes": False}
+    return {
+        **match, "path": folder, "qualityProfileId": profile, "seasonFolder": True, "seasons": seasons,
+        "monitored": False, "monitorNewItems": "none", "addOptions": options,
+    }  # fmt: skip
+
+
 def import_shows(sonarr: App, roots: list[str]) -> None:
     """Tell a new Sonarr about the shows already on disk. Unmonitored: it must never download anything by itself."""
     found, profile, added = shows(roots), sonarr.call("GET", "/qualityprofile")[0]["id"], 0
@@ -152,12 +162,7 @@ def import_shows(sonarr: App, roots: list[str]) -> None:
             match = next((s for s in sonarr.call("GET", "/series/lookup", params={"term": f"imdb:{imdb}"}) if s.get("imdbId") == imdb), None)
             if not match:
                 continue
-            seasons = [{**s, "monitored": False} for s in match.get("seasons", [])]
-            options = {"monitor": "none", "searchForMissingEpisodes": False, "searchForCutoffUnmetEpisodes": False}
-            sonarr.call("POST", "/series", json={
-                **match, "path": folder, "qualityProfileId": profile, "seasonFolder": True, "seasons": seasons,
-                "monitored": False, "monitorNewItems": "none", "addOptions": options,
-            })  # fmt: skip
+            sonarr.call("POST", "/series", json=series_body(match, folder, profile))
             added += 1
         except Problem:  # one odd show must not stop the others
             continue
@@ -237,22 +242,23 @@ def check_arr(app: App, apps: dict[str, App], folders: dict, hosts: list[str], f
             else:
                 warn("Sonarr ne connaît aucune de tes séries")
                 todo.add("@fix")
-        check_key(app, fix, todo)
+    check_key(app, fix, todo)
 
 
-def check_key(sonarr: App, fix: bool, todo: set[str]) -> None:
-    """Sweeprr's own access to Sonarr."""
+def check_key(app: App, fix: bool, todo: set[str]) -> None:
+    """Sweeprr's own access to Sonarr or Radarr."""
+    variable, url, default = f"{app.name.upper()}_API_KEY", f"{app.name.upper()}_URL", {"sonarr": 8989, "radarr": 7878}[app.name]
     saved = db.get_config("api_keys") or {}
-    if (saved.get("SONARR_API_KEY") or os.getenv("SONARR_API_KEY")) == sonarr.key:
-        ok("Sweeprr a la clé de Sonarr")
+    if (saved.get(variable) or os.getenv(variable)) == app.key:
+        ok(f"Sweeprr a la clé de {app.label}")
     elif fix:
-        db.set_config("api_keys", {**saved, "SONARR_API_KEY": sonarr.key})
-        ok("clé de Sonarr enregistrée dans Sweeprr")
+        db.set_config("api_keys", {**saved, variable: app.key})
+        ok(f"clé de {app.label} enregistrée dans Sweeprr")
     else:
-        warn("Sweeprr n'a pas la bonne clé de Sonarr")
+        warn(f"Sweeprr n'a pas la bonne clé de {app.label}")
         todo.add("@fix")
-    if sonarr.port != 8989 and not os.getenv("SONARR_URL"):
-        warn(f"Sonarr est sur le port {sonarr.port} : ajoute SONARR_URL=http://{LOCAL}:{sonarr.port} au fichier .env de Sweeprr")
+    if app.port != default and not os.getenv(url):
+        warn(f"{app.label} est sur le port {app.port} : ajoute {url}=http://{LOCAL}:{app.port} au fichier .env de Sweeprr")
 
 
 def check_prowlarr(app: App) -> None:
@@ -310,7 +316,7 @@ def run(apps: dict[str, App], hosts: list[str], fix: bool) -> set[str]:
     except Problem as e:
         warn(str(e))
     if "sonarr" not in apps:
-        warn("Sonarr est absent : « Chercher plus léger » ne marchera pas, le reste de Sweeprr oui")
+        warn("Sonarr est absent : « Trouver plus léger » ne marchera pas pour les séries, le reste de Sweeprr oui")
         todo |= {"sonarr", "prowlarr", "qbittorrent"} - set(apps)  # Sonarr alone cannot find nor download anything
     for name in ("prowlarr", "sonarr", "radarr"):  # Prowlarr first: the two others link to it
         app = apps.get(name)

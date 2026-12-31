@@ -2,6 +2,24 @@
 
 Versions au format [SemVer](https://semver.org/lang/fr/). La version courante est dans le fichier `VERSION` (affichée dans Réglages et renvoyée par `/api/health`).
 
+## [0.14.0] — 2026-12-31
+
+### Ajouté
+- **Trouver plus léger** sur les films, avec Radarr : un film qu'il ne connaît pas y est ajouté, non surveillé. L'ancien fichier que Radarr ne gérait pas passe dans « À supprimer », à confirmer dans la Revue.
+- **Synchronisation** de tous les films et séries de Plex vers Radarr et Sonarr (activée par défaut, sans rien surveiller ni télécharger), avec avancement et temps restant dans le menu.
+- **Recherche dans la liste** : la barre apparaît en descendant. Et **saga navigable** : la liste de ses films, avec leur statut.
+- **Corbeille** : « Vider la corbeille Sonarr et Radarr » dans le menu, et « Garder l'ancienne version » réglable aussi pour Radarr.
+- **Gestes** : glisser vers le bas au dos d'une carte revient à la liste ; glisser vers la droite ferme le menu.
+
+### Changé
+- « Chercher plus léger » devient **Trouver plus léger** et affiche toutes les releases, plus lourdes et SD comprises ; seules celles qui ne peuvent pas remplacer la carte sont désactivées.
+- Dos de la carte réorganisé : Saga, Trouver plus léger et Diminuer la taille du fichier forment un groupe de boutons, le format est en haut à droite.
+- **ⓘ dans la liste** : le bloc s'agrandit, puis la carte se retourne.
+- Menu un peu moins large : plus de place pour le fermer en touchant à côté.
+
+### Corrigé
+- Une affiche demandée au même moment par deux appareils pouvait ne pas s'afficher.
+
 ## [0.13.1] — 2026-12-30
 
 ### Corrigé

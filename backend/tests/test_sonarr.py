@@ -77,7 +77,7 @@ def fake(tmp_path, monkeypatch):
     monkeypatch.setattr(plex, "refresh", lambda card: True)
     replace._found.clear()
     f, real = FakeSonarr(), sonarr.client
-    monkeypatch.setattr(sonarr, "client", lambda: real(transport=httpx.MockTransport(f)))
+    monkeypatch.setattr(sonarr, "client", lambda app="sonarr": real(app, transport=httpx.MockTransport(f)))
     files = [{"path": x["path"], "size": x["size"]} for x in f.files]
     db.upsert_cards([Card(id="plex:1", source="plex", kind="season", library="series", title="Show — Season 1", size_bytes=4 * GB, path=FOLDER,
                           meta={"files": files, "imdb_id": "tt1", "audio_langs": ["eng", "fra"], "codec": "h264"})])
@@ -97,7 +97,7 @@ def state():
     return db.replacements()["plex:1"]
 
 
-def test_search_keeps_only_lighter_full_seasons(fake):
+def test_search_returns_everything_and_says_what_is_blocked(fake):
     fake.releases = [
         release("Show.S01.VOSTFR.720p.WEB.H264-B", 3),
         release("Show.S01.MULTI.VFF.1080p.x265-A", 1),
@@ -107,11 +107,26 @@ def test_search_keeps_only_lighter_full_seasons(fake):
         release("Show.S01E01.MULTI", 0.5, fullSeason=False),
         release("Other.S01", 1, mappedSeriesId=8),
         release("Show.S02", 1, mappedSeasonNumber=2),
+        release("Show.S01.No.Size", 1, size=None),
     ]
     out = search().json()
     assert out["current"] == {"sizeBytes": 4 * GB, "quality": "HDTV-1080p", "language": "MULTI"}
-    assert [(r["language"], r["codec"], r["savingsBytes"], r["savingsPercent"]) for r in out["results"]] == [
-        ("MULTI", "x265", 3 * GB, 75), ("VOSTFR", "x264", GB, 25), ("FR", "x265", int(3.5 * GB), 88)]
+    assert out["app"] == "sonarr" and out["keepsOld"] is False
+    rows = [(r["title"], r["savingsBytes"], r["savingsPercent"], r["blocked"]) for r in out["results"]]
+    assert rows == [
+        ("Show.S01.MULTI.VFF.1080p.x265-A", 3 * GB, 75, None),
+        ("Show.S01.VOSTFR.720p.WEB.H264-B", GB, 25, None),
+        ("Show.S01.Same.Size", 0, 0, None),
+        ("Show.S01.No.Size", 0, 0, None),
+        ("Show.S01.Bigger", -5 * GB, -125, None),
+        ("Show.S01.FRENCH.HEVC-Dead", int(3.5 * GB), 88, None),
+        ("Show.S01E01.MULTI", int(3.5 * GB), 88, "Épisode seul"),
+        ("Other.S01", 3 * GB, 75, "Autre série ou saison"),
+        ("Show.S02", 3 * GB, 75, "Autre série ou saison"),
+    ]
+    assert [(r["language"], r["codec"]) for r in out["results"][:2]] == [("MULTI", "x265"), ("VOSTFR", "x264")]
+    blocked = out["results"][-1]
+    assert swap(blocked["guid"]).status_code == 409 and not fake.posts
 
 
 @pytest.mark.parametrize("title,lang", [("A.S01.TRUEFRENCH.x264", "VFF"), ("A.S01.VFQ", "VFQ"), ("A.S01.VF2.WEB", "FR"), ("Multiverse.S01.1080p", None)])
@@ -203,6 +218,14 @@ def test_doubtful_download_is_never_forced(fake, kw, msg):
     assert not db.replacements() and search().status_code == 200
 
 
+def test_heavier_release_chosen_on_purpose_is_imported(fake):
+    fake.releases = [release("Show.S01.MULTI.1080p.x265-A", 6)]
+    search(), swap()
+    fake.downloaded(size=3)
+    replace.tick()
+    assert state()["state"] == "importing" and fake.sent("/command")
+
+
 def test_import_sonarr_has_not_tried_is_left_alone(fake):
     search(), swap()
     fake.downloaded()
@@ -267,3 +290,30 @@ def test_recycle_bin(fake, tmp_path, monkeypatch):
     assert search().json()["recycleBin"] is True
     api.put("/api/settings/sonarr", json={"recycle_bin": f"{tmp_path}/vol/../outside", "days": 7})
     assert not (tmp_path / "outside").exists()
+
+
+def test_empty_recycle_bin(fake, tmp_path, monkeypatch):
+    monkeypatch.setenv("SWEEPRR_VOLUMES", str(tmp_path / "vol"))
+    library, bin_ = tmp_path / "vol" / "Series", tmp_path / "vol" / "data" / ".corbeille-sonarr"
+    for f in (library / "Show" / "a.mkv", bin_ / "Show" / "S1" / "old.mkv"):
+        f.parent.mkdir(parents=True)
+        f.write_bytes(b"x" * 10)
+    (bin_ / "link").symlink_to(library)  # never followed
+    ok = {"confirm": "VIDER"}
+    purge = lambda body=ok: api.post("/api/recycle-bin/purge", json=body)  # noqa: E731
+
+    for wrong in ("", str(library), str(tmp_path / "vol"), str(tmp_path / "nowhere" / ".corbeille-sonarr")):
+        fake.conf["recycleBin"] = wrong
+        assert api.get("/api/recycle-bin").json() == {"files": 0, "bytes": 0}
+        assert purge().json() == {"freed": 0}
+    assert (library / "Show" / "a.mkv").is_file() and (bin_ / "Show" / "S1" / "old.mkv").is_file()
+
+    fake.conf["recycleBin"] = str(bin_)
+    assert api.get("/api/recycle-bin").json()["files"] >= 1
+    assert purge({"confirm": "oui"}).status_code == 422
+    db.add_replacement("plex:1", {"app": "sonarr"})
+    assert purge().status_code == 409 and (bin_ / "Show" / "S1" / "old.mkv").is_file()
+    db.drop_replacement("plex:1")
+    # The link stays, and what it points to is untouched.
+    assert purge().json()["freed"] == 10
+    assert not (bin_ / "Show").exists() and bin_.is_dir() and (library / "Show" / "a.mkv").is_file()

@@ -6,7 +6,7 @@ from pathlib import Path
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 
-from . import encoder, replace, setup
+from . import encoder, replace, setup, sync
 from .routes import router
 
 
@@ -16,7 +16,9 @@ async def lifespan(_app: FastAPI):
     # Driver probe (a few seconds at startup) runs in a thread, not on the event loop.
     stop = await asyncio.to_thread(encoder.start) if os.getenv("SWEEPRR_ENCODE") == "1" else None
     following = replace.start()
+    syncing = sync.start()
     yield
+    sync.shutdown(syncing)
     following.set()
     if stop:
         encoder.shutdown(stop)

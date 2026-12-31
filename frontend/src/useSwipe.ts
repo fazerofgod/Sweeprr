@@ -21,7 +21,8 @@ export function preview(dx: number, dy: number): { action: Action | null; progre
   return { action: null, progress: 0 }
 }
 
-export function useSwipe(onGesture: (g: Exclude<Gesture, null>) => void) {
+/** onGesture also gets how far the finger went. */
+export function useSwipe(onGesture: (g: Exclude<Gesture, null>, dx: number, dy: number) => void) {
   const [offset, setOffset] = useState({ x: 0, y: 0 })
   const [dragging, setDragging] = useState(false)
   // null = no pointer down; onButton = started on a button: becomes a drag only once it moves.
@@ -40,7 +41,7 @@ export function useSwipe(onGesture: (g: Exclude<Gesture, null>) => void) {
       // Links and the Moins/Plus slider keep their own gestures.
       if (target.closest('a, input, select')) return
       // A thumb often lands on a button (Passer, the action row): a tap stays a click, a drag swipes.
-      const onButton = !!target.closest('button')
+      const onButton = !!target.closest('button, label')
       press.current = { x: e.clientX, y: e.clientY, id: e.pointerId, onButton }
       last.current = { x: e.clientX, y: e.clientY, t: e.timeStamp, vx: 0, vy: 0 }
       if (!onButton) {
@@ -77,8 +78,10 @@ export function useSwipe(onGesture: (g: Exclude<Gesture, null>) => void) {
       if (p.onButton) return // plain tap on a button: its own onClick handles it
       // Fling speed only counts if the finger was still moving at release.
       const recent = e.timeStamp - last.current.t < 80
-      const g = decide(e.clientX - p.x, e.clientY - p.y, recent ? last.current.vx : 0, recent ? last.current.vy : 0)
-      if (g) onGesture(g)
+      const dx = e.clientX - p.x
+      const dy = e.clientY - p.y
+      const g = decide(dx, dy, recent ? last.current.vx : 0, recent ? last.current.vy : 0)
+      if (g) onGesture(g, dx, dy)
     },
     onPointerCancel: reset,
   }
